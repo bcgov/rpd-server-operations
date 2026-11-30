@@ -32,7 +32,13 @@ script_name <- "PROD_Jira_IMS"
 # Setup API parameters ####
 expand_opts = c("names", "fields")
 max_results = 100
-start_time <- etl_window$jira_start_time
+
+# Make start_time conditional on dry_run
+if (dry_run) {
+  start_time <- "2026-10-26 00:00"
+} else {
+  start_time <- etl_window$jira_start_time
+}
 
 # Issues Loop ####
 data <- call_jira_api(
@@ -90,7 +96,7 @@ names <- data |>
   select(-c(row_name, row_count)) |>
   tibble::deframe()
 
-Issues <- data |>
+Issues_step1 <- data |>
   purrr::pluck("issues") |>
   tibble::enframe() |>
   tidyr::unnest_wider(value) |>
@@ -123,7 +129,7 @@ Issues <- data |>
     Summary
   ) |>
   safe_hoist(InterfaceType, InterfaceType = "value", .remove = FALSE) |>
-  filter(InterfaceType %in% c("D10", "D11")) |>
+  # filter(InterfaceType %in% c("D10", "D11")) |> # commented out as D10/D11 don't have any labels to extract
   safe_hoist(Assignee, Assignee = "displayName", .remove = FALSE) |>
   safe_hoist(IssueType, IssueType = "name", .remove = FALSE) |>
   safe_hoist(
@@ -137,6 +143,21 @@ Issues <- data |>
   safe_hoist(Status, Status = "name", .remove = FALSE) |>
   safe_hoist(InfTeam, InfDivision = "value", .remove = FALSE) |>
   safe_hoist(InfTeam, InfBranch = c("child", "value"), .remove = FALSE) |>
+  safe_hoist(Urgency, Urgency = "value", .remove = FALSE) |>
+  select(-c(InfTeam))
+
+# remove this break out and attach to above pipe once you decide the preferred path
+# Can reuse my safe_hoist_all function
+Issues_step2 <- Issues_step1 |>
+  safe_hoist_all(
+    RequestParticipants,
+    RequestParticipants = list("displayName")
+  ) |>
+  # and specify integer positions instead of names for safe_hoist
+  safe_hoist(Labels, Labels = c(1L, 1L), .remove = FALSE)
+
+# or use the code you have here. Which looks somewhat familar, I don't recall what is under the hood of safe_hoist_all
+Issues_step2 <- Issues_step1 |>
   mutate(
     RequestParticipants = purrr::map_chr(RequestParticipants, \(x) {
       n <- purrr::map_chr(
@@ -147,14 +168,12 @@ Issues <- data |>
       if (length(n) == 0) NA_character_ else paste(n, collapse = "; ")
     })
   ) |>
-  safe_hoist(Urgency, Urgency = "value", .remove = FALSE) |>
   mutate(
     Labels = purrr::map_chr(Labels, \(x) {
       n <- unlist(x)
       if (length(n) == 0) NA_character_ else paste(n, collapse = "; ")
     })
-  ) |>
-  select(-c(InfTeam))
+  )
 
 parse_jira_dt <- function(x) {
   as.POSIXct(x, tz = "UTC", format = "%Y-%m-%dT%H:%M:%OS%z")
@@ -185,6 +204,8 @@ adf_to_text <- function(node) {
   }
   out
 }
+
+Issues <- Issues_step2 # Just mapping back so I don't mess up the entire flow!
 
 Comments <- Issues |>
   select(IssueKey, Comment) |>
@@ -279,7 +300,7 @@ if (dry_run) {
   str(Issues)
   print(head(Issues, 20))
   View(Issues)
-  write.csv(Issues, "issues_preview.csv", row.names = FALSE)
+  write.csv(Issues, here::here("output/issues_preview.csv"), row.names = FALSE)
   print(head(Comments, 20))
   View(Comments)
   stop("Dry run finished. Nothing was written to the database.")
