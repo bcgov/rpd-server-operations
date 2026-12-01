@@ -72,8 +72,15 @@ if (is.null(etl_error)) {
       )
 
       query_url = 'https://geocoder.api.gov.bc.ca/addresses.geojson?addressString='
+      current_address <- NA_character_
+      rate_limit_warning_logged <- FALSE
 
       for (ii in 1:nrow(AddressList)) {
+        current_address <- paste(
+          AddressList$linkAddress[ii],
+          AddressList$linkCity[ii]
+        )
+
         location <- paste0(
           stringr::str_replace_all(
             AddressList[ii, "linkAddress"],
@@ -102,8 +109,58 @@ if (is.null(etl_error)) {
         )
 
         req <- request(paste0(query_url, location)) |>
-          req_headers(API_KEY = api_key) |>
+          req_headers_redacted(API_KEY = api_key) |>
+          req_retry(max_tries = 3) |>
+          req_error(is_error = function(req) FALSE) |>
           req_perform()
+
+        status <- resp_status(req)
+
+        if (status >= 400) {
+
+          log_etl_error(
+            api_name = API_NAME,
+            script_name = SCRIPT_NAME,
+            table_name = TABLE_NAME,
+            step = "BC_Geocoder",
+            condition = simpleError(
+              paste(
+                "Status:", status,
+                "| Address:", current_address,
+                "| Remaining:",
+                resp_header(req, "ratelimit-remaining", default = "NA"),
+                "| Reset:",
+                resp_header(req, "ratelimit-reset", default = "NA")
+              )
+            )
+          )
+
+          stop(
+            paste("BC Geocoder returned HTTP", status)
+          )
+        }
+
+        remaining <- suppressWarnings(
+          as.numeric(
+            resp_header(req, "ratelimit-remaining")
+          )
+        )
+
+        if (!rate_limit_warning_logged && !is.na(remaining) && remaining <= 100) {
+          log_etl_warning(
+            api_name = API_NAME,
+            script_name = SCRIPT_NAME,
+            table_name = TABLE_NAME,
+            step = "BC_Geocoder",
+            message = paste(
+              "Approaching rate limit. Remaining requests:",
+              remaining
+            )
+          )
+
+          rate_limit_warning_logged <- TRUE
+        }
+
         resp <- req |> resp_body_json()
         AddressList$geo_name[ii] <- resp$features[[1]]$properties$fullAddress
         AddressList$precision[ii] <- resp$features[[
@@ -118,8 +175,15 @@ if (is.null(etl_error)) {
         script_name = SCRIPT_NAME,
         table_name = TABLE_NAME,
         step = "BC_Geocoder",
-        condition = e
+        condition = simpleError(
+          paste(
+            conditionMessage(e),
+            "| Address:",
+            current_address
+          )
+        )
       )
+
       etl_error <<- e
     }
   )
