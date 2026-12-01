@@ -201,6 +201,7 @@ if (is.null(etl_error)) {
           BuildingRentableArea = AreaRentable,
           DateBuilding,
           PropertyArea,
+          Comments,
           Latitude,
           Longitude
         )
@@ -229,7 +230,8 @@ if (is.null(etl_error)) {
           BuildingUsableArea,
           BuildingRentableArea,
           DateBuilding,
-          PropertyArea = LandArea
+          PropertyArea = LandArea,
+          Comments
         ) |>
         left_join(Lands, by = join_by(PropertyId))
 
@@ -383,6 +385,7 @@ if (is.null(etl_error)) {
           geoCity,
           Precision = precision,
           Score = score,
+          OpenData = Comments,
           Latitude,
           Longitude
         ) |>
@@ -390,7 +393,13 @@ if (is.null(etl_error)) {
         mutate(count = n()) |>
         ungroup() |>
         filter(count == 1 | (count == 2 & !is.na(BuildingId))) |>
-        select(-count)
+        select(-count) |>
+        mutate(
+          OpenData = case_when(
+            str_detect(OpenData, "Excluded from Open Data") ~ OpenData,
+            .default = ""
+          )
+        )
     },
     error = function(e) {
       log_etl_error(
@@ -436,6 +445,7 @@ if (!dbExistsTable(con, TARGET_TABLE)) {
     geoCity                 NVARCHAR(100)   NULL,
     Precision               DECIMAL(5,2)    NULL,
     Score                   DECIMAL(5,2)    NULL,
+    OpenData                NVARCHAR(100)   NULL,
     Latitude                DECIMAL(9,6)    NULL,
     Longitude               DECIMAL(9,6)    NULL
   );
@@ -489,6 +499,7 @@ if (is.null(etl_error)) {
           geoCity                 NVARCHAR(100)   NULL,
           Precision               DECIMAL(5,2)    NULL,
           Score                   DECIMAL(5,2)    NULL,
+          OpenData                NVARCHAR(100)   NULL,
           Latitude                DECIMAL(9,6)    NULL,
           Longitude               DECIMAL(9,6)    NULL
           );
@@ -546,6 +557,7 @@ if (is.null(etl_error)) {
         geoCity,
         Precision,
         Score,
+        OpenData,
         Latitude,
         Longitude
       )
