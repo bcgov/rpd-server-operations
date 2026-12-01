@@ -21,7 +21,7 @@ server-documentation/generated/site/_site*
 /input/
 /output/
 
-# Prevent adhoc requests going into public
+# Prevent adhoc script files and requests from going into public
 /adhoc/
 
 # Prevent any logging files from being tracked
