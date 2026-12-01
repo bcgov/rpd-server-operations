@@ -90,6 +90,7 @@ if (raw_data$status == "no_data") {
 
 EXCLUDED_FROM_HASH <- c(
   "rmpct_pct_id", # natural key itself — not a "value" to hash
+  "rmpct_date_last_calc", # updated every day but not necessary to trigger storing a new row
   "md5_hash", # partner-supplied hash — not used
   "edp_last_updated_timestamp",
   "edp_update_ts",
@@ -226,7 +227,9 @@ if (is.null(etl_error)) {
         SCHEMA_NAME,
         TABLE_NAME,
         PRIMARY_KEY,
-        status_col = "rmpct_status_pobc"
+        status_col = "rmpct_status_pobc",
+        task_start,
+        BATCH_ID
       )
     },
     error = function(e) {

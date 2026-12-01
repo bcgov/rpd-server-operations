@@ -24,17 +24,35 @@ library(openxlsx2, quietly = TRUE, warn.conflicts = FALSE)
 library(odbc, quietly = TRUE, warn.conflicts = FALSE)
 library(DBI, quietly = TRUE, warn.conflicts = FALSE)
 
+# Check timezone
+warned <- FALSE
+msg <- NA_character_
+lt <- withCallingHandlers(
+  as.POSIXlt(Sys.time()),
+  warning = function(w) {
+    warned <<- TRUE
+    msg <<- conditionMessage(w)
+    invokeRestart("muffleWarning")
+  }
+)
+
+if (warned) {
+  Sys.setenv(TZ = "Etc/GMT+7")
+  log_etl_warning(
+    api_name = "CBRE",
+    script_name = "INF-SILVER-Orchestrator",
+    table_name = "NA",
+    step = "Timezone Check",
+    message = msg
+  )
+}
 # Start orchestrator
 orchestrator_start <- Sys.time()
 ORCHESTRATOR_NAME <- "INF-GOLD-ORCHESTRATOR"
 
 scripts <- c(
-  "InfGold/Scripts/ActivityCodeReport.R",
   "InfGold/Scripts/FacilityDetail.R",
   "InfGold/Scripts/ORG2000.R",
-  "InfGold/Scripts/PORT_ProjectCosts.R",
-  "InfGold/Scripts/PORT_WorkOrders.R",
-  "InfGold/Scripts/PRR2015.R",
   "InfGold/Scripts/SpaceAllocation.R"
 )
 

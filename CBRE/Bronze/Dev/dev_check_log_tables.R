@@ -28,14 +28,27 @@ DB_NAME <- "BuildingIntelligence"
 con <- dbConnect(
   odbc(),
   driver = "ODBC Driver 17 for SQL Server",
+  # driver = "ODBC Driver 18 for SQL Server",
   server = SQL_SERVER,
   database = DB_NAME,
-  Trusted_Connection = "Yes"
+  Trusted_Connection = "Yes",
+  # TrustServerCertificate = "Yes"
 )
 
 # Query SQL Datasets ####
-query <- dbSendQuery(con, "SELECT * FROM ServerLogs.InfBronze")
+query <- dbSendQuery(
+  con,
+  "SELECT * FROM ServerLogs.InfBronze ORDER BY load_ts DESC"
+)
 InfBronze_logs <- dbFetch(query, n = -1)
+dbClearResult(query)
+
+query <- dbSendQuery(con, "SELECT * FROM ServerLogs.InfSilver")
+InfSilver_logs <- dbFetch(query, n = -1)
+dbClearResult(query)
+
+query <- dbSendQuery(con, "SELECT * FROM ServerLogs.Tombstones")
+InfTombstones_logs <- dbFetch(query, n = -1)
 dbClearResult(query)
 
 
@@ -44,16 +57,144 @@ query <- dbSendQuery(con, "SELECT * FROM InfBronze.archibus_bl")
 archibus_bl <- dbFetch(query, n = -1)
 dbClearResult(query)
 
+new <- archibus_bl |>
+  filter(bronze_batch_id == "20261007120019")
+
 test <- archibus_bl |>
   group_by(bl_bl_id_key) |>
   mutate(count = n()) |>
   filter(count > 1) |>
   arrange(bl_bl_id_key, bronze_load_ts)
 
+# archibus_dp ####
+query <- dbSendQuery(con, "SELECT * FROM InfBronze.archibus_dp")
+archibus_dp <- dbFetch(query, n = -1)
+dbClearResult(query)
+
+dp_logs <- InfBronze_logs |>
+  filter(source_table == "archibus_dp") |>
+  arrange(load_ts)
+
+test <- archibus_dp |>
+  group_by(dp_dv_id, dp_dp_id) |>
+  mutate(count = n()) |>
+  filter(count > 1) |>
+  arrange(dp_dv_id, dp_dp_id, bronze_load_ts)
+
+dp_distinct <- archibus_dp |>
+  select(
+    -c(
+      dp_option1,
+      edp_last_updated_timestamp,
+      edp_update_ts,
+      row_hash,
+      md5_hash,
+      bronze_batch_id,
+      bronze_load_ts
+    )
+  ) |>
+  distinct()
+
+set1 <- test[1, ]
+set2 <- test[2, ]
+set3 <- test[3, ]
+set4 <- test[4, ]
+set5 <- test[5, ]
+
+df <- data.frame(
+  Row_1 = t(set1),
+  Row_2 = t(set2),
+  Row_3 = t(set3),
+  Row_4 = t(set4),
+  Row_5 = t(set5)
+) |>
+  filter(Row_1 != Row_2)
+
+set1 <- test[5, ]
+set2 <- test[6, ]
+set3 <- test[7, ]
+set4 <- test[8, ]
+
+df <- data.frame(
+  Row_1 = t(set1),
+  Row_2 = t(set2),
+  Row_3 = t(set3),
+  Row_4 = t(set4)
+) |>
+  filter(Row_1 != Row_2)
+
+repeating_group <- archibus_dp |>
+  group_by(dp_dv_id, dp_dp_id) |>
+  mutate(count = n()) |>
+  filter(count > 1) |>
+  select(
+    dp_name,
+    dp_customer_category,
+    dp_dv_id,
+    dp_dp_id,
+    dp_status,
+    dp_option2
+  ) |>
+  distinct()
+
+table(archibus_dp$dp_option1)
+
+# archibus_dp ####
+query <- dbSendQuery(con, "SELECT * FROM InfBronze.archibus_dv")
+archibus_dv <- dbFetch(query, n = -1)
+dbClearResult(query)
+
+# archibus_costsheet_v ####
+query <- dbSendQuery(con, "SELECT * FROM InfBronze.archibus_costsheet_v")
+archibus_costsheet_v <- dbFetch(query, n = -1)
+dbClearResult(query)
+
+test <- archibus_costsheet_v |>
+  group_by(costsheet_v_ls_id) |>
+  mutate(count = n()) |>
+  filter(count > 1) |>
+  arrange(costsheet_v_ls_id, bronze_load_ts)
+
+set1 <- test[5, ]
+set2 <- test[6, ]
+
+df <- data.frame(
+  Row_1 = t(set1),
+  Row_2 = t(set2)
+) |>
+  filter(Row_1 != Row_2)
+
+# archibus_cost_tran_recur ####
+query <- dbSendQuery(con, "SELECT * FROM InfBronze.archibus_cost_tran_recur")
+archibus_cost_tran_recur <- dbFetch(query, n = -1)
+dbClearResult(query)
+
+test <- archibus_cost_tran_recur |>
+  filter(cost_tran_recur_cost_tran_recur_id_key == "74183")
+
+# archibus_fl ####
+query <- dbSendQuery(con, "SELECT * FROM InfBronze.archibus_fl")
+archibus_fl <- dbFetch(query, n = -1)
+dbClearResult(query)
+
+test <- archibus_fl |>
+  group_by(fl_bl_id, fl_fl_id) |>
+  mutate(count = n()) |>
+  filter(count > 1) |>
+  arrange(fl_bl_id, fl_fl_id, bronze_load_ts)
+
 # archibus_ls ####
 query <- dbSendQuery(con, "SELECT * FROM InfBronze.archibus_ls")
 archibus_ls <- dbFetch(query, n = -1)
 dbClearResult(query)
+
+new <- archibus_ls |>
+  filter(bronze_batch_id == "20261008120232")
+
+test <- archibus_ls |>
+  group_by(ls_ls_id) |>
+  mutate(count = n()) |>
+  filter(count > 1)
 
 test <- archibus_ls |>
   group_by(ls_ls_id) |>
@@ -105,13 +246,20 @@ test <- archibus_rmpct |>
 
 set1 <- test[1, ]
 set2 <- test[2, ]
+set3 <- test[3, ]
+set4 <- test[4, ]
 
-df <- data.frame(Row_1 = t(set1), Row_2 = t(set2)) |>
+df <- data.frame(
+  Row_1 = t(set1),
+  Row_2 = t(set2),
+  Row_3 = t(set3),
+  Row_4 = t(set4)
+) |>
   filter(Row_1 != Row_2)
 # Tidy up Server logs ####
 sql <- glue::glue_sql(
   "DELETE FROM ServerLogs.InfBronze
-  WHERE batch_id IN ('20261001185315')",
+  WHERE batch_id IN ('20261008120357', '20261007120339', '20261006120154')",
   .con = con
 )
 
