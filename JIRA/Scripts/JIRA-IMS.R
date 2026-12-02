@@ -2,7 +2,6 @@
 # Begin timer
 task_start <- Sys.time()
 
-# gentle update
 # Set necessary variables
 etl_status <- "PROD"
 sql_server <- if (etl_status == "PROD") {
@@ -12,7 +11,8 @@ sql_server <- if (etl_status == "PROD") {
 }
 db_name <- "BuildingIntelligence"
 schema_name <- "Jira"
-dry_run <- TRUE # change to TRUE if you want to preview issues table without writing to SQL
+dry_run <- FALSE # TRUE = preview only, nothing written to SQL
+options(scipen = 999)
 
 # Connect to SQL database
 con <- dbConnect(
@@ -79,8 +79,6 @@ if (length(data$issues) == 0) {
   stop(cond)
 }
 
-# tryCatch(
-#   {
 names <- data |>
   purrr::pluck("names") |>
   tibble::enframe() |>
@@ -96,7 +94,7 @@ names <- data |>
   select(-c(row_name, row_count)) |>
   tibble::deframe()
 
-Issues_step1 <- data |>
+Issues <- data |>
   purrr::pluck("issues") |>
   tibble::enframe() |>
   tidyr::unnest_wider(value) |>
@@ -129,7 +127,7 @@ Issues_step1 <- data |>
     Summary
   ) |>
   safe_hoist(InterfaceType, InterfaceType = "value", .remove = FALSE) |>
-  # filter(InterfaceType %in% c("D10", "D11")) |> # commented out as D10/D11 don't have any labels to extract
+  filter(InterfaceType %in% c("D10", "D11")) |>
   safe_hoist(Assignee, Assignee = "displayName", .remove = FALSE) |>
   safe_hoist(IssueType, IssueType = "name", .remove = FALSE) |>
   safe_hoist(
@@ -144,37 +142,21 @@ Issues_step1 <- data |>
   safe_hoist(InfTeam, InfDivision = "value", .remove = FALSE) |>
   safe_hoist(InfTeam, InfBranch = c("child", "value"), .remove = FALSE) |>
   safe_hoist(Urgency, Urgency = "value", .remove = FALSE) |>
-  select(-c(InfTeam))
-
-# remove this break out and attach to above pipe once you decide the preferred path
-# Can reuse my safe_hoist_all function
-Issues_step2 <- Issues_step1 |>
   safe_hoist_all(
     RequestParticipants,
-    RequestParticipants = list("displayName")
+    RequestParticipants = list("displayName"),
+    .remove = FALSE
   ) |>
-  # and specify integer positions instead of names for safe_hoist
-  safe_hoist(Labels, Labels = c(1L, 1L), .remove = FALSE)
-
-# or use the code you have here. Which looks somewhat familar, I don't recall what is under the hood of safe_hoist_all
-Issues_step2 <- Issues_step1 |>
-  mutate(
-    RequestParticipants = purrr::map_chr(RequestParticipants, \(x) {
-      n <- purrr::map_chr(
-        x,
-        \(p) purrr::pluck(p, "displayName", .default = NA_character_)
-      )
-      n <- n[!is.na(n)]
-      if (length(n) == 0) NA_character_ else paste(n, collapse = "; ")
-    })
-  ) |>
+  # Labels are plain strings, so safe_hoist_all can't read them
   mutate(
     Labels = purrr::map_chr(Labels, \(x) {
       n <- unlist(x)
       if (length(n) == 0) NA_character_ else paste(n, collapse = "; ")
     })
-  )
+  ) |>
+  select(-c(InfTeam))
 
+# Helper functions ####
 parse_jira_dt <- function(x) {
   as.POSIXct(x, tz = "UTC", format = "%Y-%m-%dT%H:%M:%OS%z")
 }
@@ -188,6 +170,11 @@ adf_to_text <- function(node) {
     return(paste(node, collapse = ""))
   }
   type <- node$type
+  if (is.null(type)) {
+    return("")
+  }
+
+  # Leaf nodes (no children to read)
   if (identical(type, "text")) {
     return(node$text %||% "")
   }
@@ -197,7 +184,35 @@ adf_to_text <- function(node) {
   if (identical(type, "mention")) {
     return(node$attrs$text %||% "")
   }
+  if (identical(type, "emoji")) {
+    return(node$attrs$text %||% node$attrs$shortName %||% "")
+  }
+  if (identical(type, "status")) {
+    return(node$attrs$text %||% "")
+  }
+  # Smart links: keep the issue key if there is one, otherwise the URL
+  if (type %in% c("inlineCard", "blockCard", "embedCard")) {
+    url <- node$attrs$url %||% ""
+    key <- regmatches(url, regexpr("[A-Z][A-Z0-9]+-[0-9]+", url))
+    return(if (length(key) > 0) key else url)
+  }
+  # Images / files: mark that an attachment was here
+  if (identical(type, "media")) {
+    return(paste0("[", node$attrs$alt %||% "attachment", "]"))
+  }
+
+  # Container nodes: read the children first
   kids <- purrr::map_chr(node$content %||% list(), adf_to_text)
+
+  # Tables: one line per row, cells separated by " | "
+  if (type %in% c("tableCell", "tableHeader")) {
+    cell <- gsub("\\s*\n\\s*", " ", trimws(paste(kids, collapse = "")))
+    return(paste0(cell, " | "))
+  }
+  if (identical(type, "tableRow")) {
+    return(paste0(sub(" \\| $", "", paste(kids, collapse = "")), "\n"))
+  }
+
   out <- paste(kids, collapse = "")
   if (type %in% c("paragraph", "heading", "listItem", "codeBlock")) {
     out <- paste0(out, "\n")
@@ -205,8 +220,103 @@ adf_to_text <- function(node) {
   out
 }
 
-Issues <- Issues_step2 # Just mapping back so I don't mess up the entire flow!
+# issues   must have: IssueKey, Assignee, Created, Resolved
+# comments must have: IssueKey, Author, Created, IsPublic
+# team_members: character vector of names. NULL = "team" is the ticket's Assignee
+calc_response_metrics <- function(
+    issues,
+    comments,
+    team_members = NULL,
+    public_only = FALSE,
+    now = Sys.time()
+) {
+  stopifnot(
+    all(c("IssueKey", "Assignee", "Created", "Resolved") %in% names(issues)),
+    all(c("IssueKey", "Author", "Created", "IsPublic") %in% names(comments))
+  )
 
+  base <- issues |>
+    select(IssueKey, Assignee, IssueCreated = Created, Resolved) |>
+    mutate(EndTime = coalesce(Resolved, now))
+
+  # Comments between ticket creation and its end
+  ev <- comments |>
+    select(IssueKey, Author, Created, IsPublic) |>
+    inner_join(base, by = "IssueKey") |>
+    filter(Created >= IssueCreated, Created <= EndTime)
+
+  if (public_only) {
+    ev <- filter(ev, IsPublic %in% TRUE)
+  }
+
+  ev <- ev |>
+    mutate(
+      Side = if (is.null(team_members)) {
+        if_else(!is.na(Assignee) & Author == Assignee, "Team", "External")
+      } else {
+        if_else(Author %in% team_members, "Team", "External")
+      }
+    )
+
+  first_or_na <- function(x) {
+    if (length(x) == 0) as.POSIXct(NA, tz = "UTC") else min(x)
+  }
+
+  first <- ev |>
+    group_by(IssueKey) |>
+    summarise(
+      FirstTeamResp = first_or_na(Created[Side == "Team"]),
+      FirstExternalResp = first_or_na(Created[Side == "External"]),
+      .groups = "drop"
+    )
+
+  # Timeline per ticket: creation (external), each comment, then the end.
+  # Each gap is credited to the side of the EARLIER event.
+  events <- bind_rows(
+    base |>
+      transmute(
+        IssueKey,
+        EventTime = IssueCreated,
+        Side = "External",
+        Seq = 0L
+      ),
+    ev |> transmute(IssueKey, EventTime = Created, Side, Seq = 1L),
+    base |> transmute(IssueKey, EventTime = EndTime, Side = "End", Seq = 2L)
+  ) |>
+    arrange(IssueKey, EventTime, Seq) |>
+    group_by(IssueKey) |>
+    mutate(
+      GapHrs = as.numeric(difftime(lead(EventTime), EventTime, units = "hours"))
+    ) |>
+    ungroup() |>
+    filter(!is.na(GapHrs))
+
+  waits <- events |>
+    group_by(IssueKey) |>
+    summarise(
+      WaitingOnTeam_Hrs = sum(GapHrs[Side == "External"]),
+      WaitingOnExternal_Hrs = sum(GapHrs[Side == "Team"]),
+      .groups = "drop"
+    )
+
+  base |>
+    select(IssueKey, IssueCreated) |>
+    left_join(first, by = "IssueKey") |>
+    left_join(waits, by = "IssueKey") |>
+    transmute(
+      IssueKey,
+      FirstRespTeam_Hrs = as.numeric(
+        difftime(FirstTeamResp, IssueCreated, units = "hours")
+      ),
+      FirstRespExternal_Hrs = as.numeric(
+        difftime(FirstExternalResp, IssueCreated, units = "hours")
+      ),
+      WaitingOnTeam_Hrs,
+      WaitingOnExternal_Hrs
+    )
+}
+
+# Comments: must run BEFORE the Comment column is dropped below ####
 Comments <- Issues |>
   select(IssueKey, Comment) |>
   mutate(Comment = purrr::map(Comment, "comments")) |>
@@ -237,6 +347,7 @@ Comments <- Issues |>
     Author,
     Created,
     Updated,
+    IsPublic,
     CommentBody
   )
 
@@ -276,6 +387,27 @@ Issues <- Issues |>
     TimeToCompletion
   )
 
+# Response-time metrics ####
+Issues <- Issues |>
+  left_join(
+    calc_response_metrics(
+      Issues,
+      Comments,
+      team_members = NULL,
+      public_only = FALSE
+    ),
+    by = "IssueKey"
+  ) |>
+  mutate(across(
+    c(
+      FirstRespTeam_Hrs,
+      FirstRespExternal_Hrs,
+      WaitingOnTeam_Hrs,
+      WaitingOnExternal_Hrs
+    ),
+    \(x) round(x, 2)## Remove scientific notation
+  ))
+
 tryCatch(
   {
     Issues <- Issues |> mutate(RefreshDate = Sys.time(), .before = everything())
@@ -300,7 +432,6 @@ if (dry_run) {
   str(Issues)
   print(head(Issues, 20))
   View(Issues)
-  write.csv(Issues, here::here("output/issues_preview.csv"), row.names = FALSE)
   print(head(Comments, 20))
   View(Comments)
   stop("Dry run finished. Nothing was written to the database.")
@@ -323,7 +454,7 @@ col_defs <- "
   Duedate                DATE            NULL,
   Assignee               NVARCHAR(100)   NULL,
   Reporter               NVARCHAR(100)   NULL,
-  RequestParticipants    NVARCHAR(1000)   NULL,
+  RequestParticipants    NVARCHAR(1000)  NULL,
   Resolution             NVARCHAR(100)   NULL,
   InterfaceType          NVARCHAR(50)    NULL,
   InfDivision            NVARCHAR(100)   NULL,
@@ -332,9 +463,13 @@ col_defs <- "
   Urgency                NVARCHAR(100)   NULL,
   PONumber               NVARCHAR(100)   NULL,
   InvoiceNumber          NVARCHAR(100)   NULL,
-  Labels                 NVARCHAR(1000)   NULL,
+  Labels                 NVARCHAR(1000)  NULL,
   Summary                NVARCHAR(1000)  NULL,
-  TimeToCompletion       DECIMAL(18,7)   NULL
+  TimeToCompletion       DECIMAL(18,7)   NULL,
+  FirstRespTeam_Hrs      DECIMAL(18,7)   NULL,
+  FirstRespExternal_Hrs  DECIMAL(18,7)   NULL,
+  WaitingOnTeam_Hrs      DECIMAL(18,7)   NULL,
+  WaitingOnExternal_Hrs  DECIMAL(18,7)   NULL
 "
 
 if (!dbExistsTable(con, target_table)) {
@@ -342,7 +477,7 @@ if (!dbExistsTable(con, target_table)) {
 }
 
 # ---- Comments table setup ----
-comments_table <- "JIRA_IMS_Comments"
+comments_table <- "IMS_Comments"
 full_comments <- paste0(schema_name, ".", comments_table)
 temp_comments <- paste0("#", comments_table, "Temp")
 
@@ -353,6 +488,7 @@ comment_col_defs <- "
   Author        NVARCHAR(100)  NULL,
   Created       DATETIME2(3)   NULL,
   Updated       DATETIME2(3)   NULL,
+  IsPublic      BIT            NULL,
   CommentBody   NVARCHAR(MAX)  NULL
 "
 
@@ -525,7 +661,6 @@ tryCatch(
       n_comments_inserted,
       "\n"
     )
-    # rollback transaction on fail, completion of error handling
   },
   error = function(e) {
     dbRollback(con)
