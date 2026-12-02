@@ -1,4 +1,4 @@
-CBRE_TABLE_NAME <- "pjm_fact_project_activity_vw"
+CBRE_TABLE_NAME <- "pjm_dim_project_activity_vw"
 
 # Query API
 chunk_1 <- call_cbre_api(
@@ -19,6 +19,7 @@ chunk_3 <- call_cbre_api(
   end_time = "2024-06-01T00:00:00Z"
 )
 
+
 chunk_4 <- call_cbre_api(
   CBRE_TABLE_NAME,
   start_time = "2024-06-01T00:00:00Z",
@@ -36,3 +37,4 @@ chunk_6 <- call_cbre_api(
   start_time = "2026-06-01T00:00:00Z",
   end_time = "2027-06-01T00:00:00Z"
 )
+
