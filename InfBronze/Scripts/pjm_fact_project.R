@@ -1,3 +1,57 @@
+#' @title PJM Fact Project
+#'
+#' @description
+#' Retrieves project management fact records from the CBRE project management
+#' dataset and stores a historized copy in the Bronze layer. Records are
+#' loaded with source-system metadata, change tracking information, and
+#' historical version retention to support downstream Silver and Gold
+#' transformations.
+#'
+#' @database BuildingIntelligence
+#' @schema InfBronze
+#' @table pjm_fact_project
+#'
+#' @source CBRE Project Management fact_project entity
+#'
+#' @load_type Incremental historized load
+#' @grain One row per project record version
+#'
+#' @filters No source-side filters applied
+#'
+#' @consumers InfSilver.PjmFactProject
+#'
+#' @column project_skey Project surrogate key
+#' @column source_unique_id Source-system project identifier
+#' @column project_status Current project status
+#' @column project_phase Current project phase
+#' @column source_client_name Client name associated with the project
+#' @column property_skey Associated property surrogate key
+#' @column client_skey Associated client surrogate key
+#' @column estimated_budget Estimated project budget
+#' @column estimated_pjm_fees Estimated project management fees
+#' @column lease_end_date Lease end date associated with the project
+#' @column source_record_hash Source-system supplied record hash
+#' @column edp_delete_f Source deletion indicator
+#' @column row_hash Copilot-generated business-content hash
+#' @column bronze_batch_id Bronze load batch identifier
+#' @column bronze_load_ts Bronze load timestamp
+#'
+#' @notes
+#' Data is sourced from the CBRE project management platform.
+#'
+#' The Bronze layer preserves source-system values with minimal
+#' transformation and retains historical versions of records when business
+#' attributes change.
+#'
+#' row_hash excludes source-system audit fields and is used to detect
+#' business-content changes across loads.
+#'
+#' Records marked as deleted in the source system are retained for
+#' historical tracking.
+#'
+#' @owner David Rattray
+#' @last_reviewed 2026-12-02
+
 # For server logging
 # Begin timer
 task_start <- Sys.time()
@@ -131,7 +185,7 @@ if (!dbExistsTable(con, TARGET_TABLE)) {
     total_project_sf               DECIMAL(18,2) NULL,
     source_record_hash             VARCHAR(50)   NULL,
     edp_delete_f                   VARCHAR(5)    NULL,
-    client_additional_attrib       VARCHAR(9000) NULL,
+    client_additional_attrib       VARCHAR(8000) NULL,
     client_additional_dataset      VARCHAR(500)  NULL,
     charter_date_approved_5        VARCHAR(30)   NULL,
     client_company_skey            INT           NULL,

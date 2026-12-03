@@ -1,4 +1,4 @@
-# CBRE_TABLE_NAME <- "pjm_dim_project_activity_vw"
+CBRE_TABLE_NAME <- "pjm_dim_project_activity_vw"
 
 # Query API
 chunk_1 <- call_cbre_api(
@@ -36,4 +36,13 @@ chunk_6 <- call_cbre_api(
   CBRE_TABLE_NAME,
   start_time = "2026-06-01T00:00:00Z",
   end_time = "2027-06-01T00:00:00Z"
+)
+
+raw_data <- rbind(
+  chunk_1$data,
+  chunk_2$data,
+  chunk_3$data,
+  chunk_4$data,
+  chunk_5$data,
+  chunk_6$data
 )
