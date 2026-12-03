@@ -38,3 +38,11 @@ chunk_6 <- call_cbre_api(
   end_time = "2027-06-01T00:00:00Z"
 )
 
+raw_data <- rbind(
+  chunk_1$data,
+  chunk_2$data,
+  chunk_3$data,
+  chunk_4$data,
+  chunk_5$data,
+  chunk_6$data
+)

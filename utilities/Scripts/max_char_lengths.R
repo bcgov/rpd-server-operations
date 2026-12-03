@@ -9,5 +9,6 @@ max_char_lengths <- function(df) {
 }
 
 basic_str <- function(df) {
-  str(df, vec.len = 0, max.level = 2)
+  str(df, vec.len = 0, max.level = 2, list.len = nrow(df))
 }
+
