@@ -1,3 +1,76 @@
+#' @title PJM Project Activity
+#'
+#' @description
+#' Loads the current project activity fact dataset from
+#' InfBronze.pjm_fact_project_activity into the Silver layer. The script
+#' selects the latest version of each project activity record, applies
+#' business-friendly naming and data-type conversions, and publishes a
+#' current-state project financial activity dataset for reporting and
+#' analytical consumption.
+#'
+#' @database BuildingIntelligence
+#' @schema InfSilver
+#' @table FactProjectActivity
+#'
+#' @source InfBronze.pjm_fact_project_activity
+#'
+#' @load_type Full refresh from latest Bronze records
+#' @grain One row per project activity
+#'
+#' @filters Only the most recent Bronze record version is retained for each
+#'   project activity identifier
+#' @filters Records are excluded if no current version exists in Bronze
+#'
+#' @consumers TODO
+#'
+#' @column ProjectActivitySkey Project activity surrogate key
+#' @column ProjectSkey Associated project surrogate key
+#' @column RecordType Project activity record classification
+#' @column BalanceToComplete Remaining balance required to complete work
+#' @column AwardedAmount Awarded contract amount
+#' @column Paid Amount paid
+#' @column Retained Amount retained
+#' @column Invoiced Amount invoiced
+#' @column PayablesRemaining Remaining unpaid commitments
+#' @column CostProjectedChanges Projected change costs
+#' @column CostPendingChanges Pending change costs
+#' @column CostPendingCommitments Pending commitment costs
+#' @column CostApproved Approved costs
+#' @column CostApprovedChanges Approved change costs
+#' @column CostOriginal Original project cost
+#' @column CostEstimated Current estimated cost
+#' @column BudgetApprovedChanges Approved budget changes
+#' @column BudgetApprovedAdjustment Approved budget adjustments
+#' @column BudgetApproved Approved budget amount
+#' @column BudgetEstimated Estimated budget amount
+#' @column BudgetContractApproved Approved contract budget amount
+#' @column PaidAmount Total paid amount
+#' @column RetainedAmount Total retained amount
+#' @column InvoicedAmount Total invoiced amount
+#' @column FinalCostAnticipated Anticipated final project cost
+#' @column BronzeBatchId Source Bronze batch identifier
+#' @column BronzeLoadTs Timestamp of the Bronze record version selected
+#'
+#' @notes
+#' Data is sourced from InfBronze.pjm_fact_project_activity.
+#'
+#' This table represents the current-state project activity and financial
+#' metrics associated with project management activities.
+#'
+#' Technical source-system attribute names are transformed into
+#' business-oriented field names and financial measures are converted to
+#' analytical numeric data types.
+#'
+#' Historical project activity versions are retained in the Bronze layer.
+#' Only the most recent version of each project activity record is published
+#' to Silver.
+#'
+#' The dataset contains project budget, commitment, invoicing, payment, and
+#' cost-tracking measures used by downstream project reporting and analysis.
+#'
+#' @owner David Rattray
+#' @last_reviewed 2026-12-04
+
 # For server logging
 # Begin timer
 task_start <- Sys.time()
@@ -38,9 +111,6 @@ con <- dbConnect(
 )
 
 # Query Datasets ####
-query <- dbSendQuery(con, "SELECT * FROM InfBronze.pjm_fact_project_activity")
-bronze_data <- dbFetch(query, n = -1)
-dbClearResult(query)
 pk_cols <- paste(SOURCE_PRIMARY_KEY, collapse = ", ")
 query <- dbSendQuery(
   con,
@@ -50,35 +120,31 @@ query <- dbSendQuery(
     FROM (
       SELECT
       {pk_cols},
-      rmpct_bl_id,
-      rmpct_fl_id,
-      rmpct_rm_id,
-      rmpct_status,
-      rmpct_status_pobc,
-      rmpct_ls_id,
-      rmpct_dv_id,
-      rmpct_dp_id,
-      rmpct_rm_type,
-      rmpct_rm_cat,
-      rmpct_area_chargable,
-      rmpct_area_comn,
-      rmpct_area_comn_nocup,
-      rmpct_area_rm,
-      rmpct_date_created,
-      rmpct_date_deleted,
-      rmpct_date_end,
-      rmpct_date_end_pobc,
-      rmpct_date_last_calc,
-      rmpct_date_last_modified,
-      rmpct_date_start,
-      rmpct_date_start_pobc,
-      rmpct_parent_pct_id,
-      rmpct_pct_space,
-      rmpct_pct_time,
-      rmpct_primary_rm,
-      rmpct_prorate,
-      rmpct_resources,
-      rmpct_sub_id,
+      record_type,
+      balance_to_complete,
+      awarded_amount,
+      paid,
+      retained,
+      invoiced,
+      payables_remaining_total_value,
+      cost_projected_changes_total_value,
+      cost_pending_changes_total_value,
+      cost_pending_commitments_total_value,
+      cost_approved_total_value,
+      cost_approved_changes_total_value,
+      cost_original_total_value,
+      cost_estimated_total_value,
+      budget_approved_changes_total_value,
+      budget_approved_adjustment_total_value,
+      budget_approved_total_value,
+      budget_estimated_total_value,
+      project_skey,
+      budget_contract_approved_total_value,
+      paid_amount,
+      retained_amount,
+      invoiced_amount,
+      budget_adjustments_total_value,
+      anticipated_final_cost,
       row_hash,
       bronze_batch_id,
       bronze_load_ts,
@@ -98,49 +164,37 @@ data <- bronze_data |>
   select(-c(rn)) |>
   # mutate(across(everything(), trimws)) |> # I haven't noticed any need to trim whitespace but maybe need at some point
   mutate(
-    RoomPctId = rmpct_pct_id,
-    BuildingId = rmpct_bl_id,
-    FloorId = rmpct_fl_id,
-    RoomId = rmpct_rm_id,
-    RoomStatus = rmpct_status,
-    PoBCStatus = rmpct_status_pobc,
-    LeaseId = rmpct_ls_id,
-    DivisionId = rmpct_dv_id,
-    DepartmentId = rmpct_dp_id,
-    RoomType = rmpct_rm_type,
-    RoomCategory = rmpct_rm_cat,
-    RoomAreaChargable = as.double(rmpct_area_chargable),
-    RoomAreaCommon = as.double(rmpct_area_comn),
-    RoomAreaCommonNonOccupied = as.double(rmpct_area_comn_nocup),
-    RoomArea = as.double(rmpct_area_rm),
-    DateCreated = as.POSIXct(rmpct_date_created, tz = "UTC"),
-    DateDeleted = as.POSIXct(rmpct_date_deleted, tz = "UTC"),
-    DateEnd = as.POSIXct(rmpct_date_end, tz = "UTC"),
-    DateEndPoBC = as.POSIXct(rmpct_date_end_pobc, tz = "UTC"),
-    DateLastCalc = as.POSIXct(rmpct_date_last_calc, tz = "UTC"),
-    DateLastModified = as.POSIXct(rmpct_date_last_modified, tz = "UTC"),
-    DateStart = as.POSIXct(rmpct_date_start, tz = "UTC"),
-    DateStartPoBC = as.POSIXct(rmpct_date_start_pobc, tz = "UTC"),
-    ParentRoomPctId = rmpct_parent_pct_id,
-    RoomPctSpace = as.double(rmpct_pct_space),
-    RoomPctTime = as.double(rmpct_pct_time),
-    PrimaryRoom = rmpct_primary_rm,
-    RoomProrate = rmpct_prorate,
-    RoomResources = rmpct_resources,
-    RoomSubId = rmpct_sub_id,
+    ProjectActivitySkey = as.character(project_activity_skey),
+    ProjectSkey = as.character(project_skey),
+    RecordType = record_type,
+    BalanceToComplete = as.double(balance_to_complete),
+    AwardedAmount = as.double(awarded_amount),
+    Paid = as.double(paid),
+    Retained = as.double(retained),
+    Invoiced = as.double(invoiced),
+    PayablesRemaining = as.double(payables_remaining_total_value),
+    CostProjectedChanges = as.double(cost_projected_changes_total_value),
+    CostPendingChanges = as.double(cost_pending_changes_total_value),
+    CostPendingCommitments = as.double(cost_pending_commitments_total_value),
+    CostApproved = as.double(cost_approved_total_value),
+    CostApprovedChanges = as.double(cost_approved_changes_total_value),
+    CostOriginal = as.double(cost_original_total_value),
+    CostEstimated = as.double(cost_estimated_total_value),
+    BudgetApprovedChanges = as.double(budget_approved_changes_total_value),
+    BudgetApprovedAdjustment = as.double(
+      budget_approved_adjustment_total_value
+    ),
+    BudgetApproved = as.double(budget_approved_total_value),
+    BudgetEstimated = as.double(budget_estimated_total_value),
+    BudgetContractApproved = as.double(budget_contract_approved_total_value),
+    PaidAmount = as.double(paid_amount),
+    RetainedAmount = as.double(retained_amount),
+    InvoicedAmount = as.double(invoiced_amount),
+    FinalCostAnticipated = as.double(anticipated_final_cost),
     BronzeBatchId = as.numeric(bronze_batch_id),
     BronzeLoadTs = as.POSIXct(bronze_load_ts, tz = "UTC"),
     .keep = "none",
     .before = everything()
-  ) |>
-  mutate(
-    RoomStatus = case_when(
-      RoomStatus == "0" ~ "Proposed",
-      RoomStatus == "1" ~ "Active",
-      RoomStatus == "2" ~ "VBR",
-      RoomStatus == "3" ~ "Retired",
-      RoomStatus == "4" ~ "Rejected"
-    )
   )
 
 # dbRemoveTable(con, TARGET_TABLE)
@@ -149,39 +203,40 @@ if (!dbExistsTable(con, TARGET_TABLE)) {
     "CREATE TABLE
     {SCHEMA_NAME}.{TABLE_NAME}
     (
-      RoomPctId                 VARCHAR(5)    NOT NULL,
-      BuildingId                VARCHAR(8)    NOT NULL,
-      FloorId                   VARCHAR(4)    NOT NULL,
-      RoomId                    VARCHAR(8)    NOT NULL,
-      RoomStatus                VARCHAR(15)   NULL,
-      PoBCStatus                VARCHAR(10)   NULL,
-      LeaseId                   VARCHAR(20)   NULL,
-      DivisionId                VARCHAR(10)   NULL,
-      DepartmentId              VARCHAR(10)   NULL,
-      RoomType                  VARCHAR(20)   NULL,
-      RoomCategory              VARCHAR(20)   NULL,
-      RoomAreaChargable         DECIMAL(18,2) NULL,
-      RoomAreaCommon            DECIMAL(18,2) NULL,
-      RoomAreaCommonNonOccupied DECIMAL(18,2) NULL,
-      RoomArea                  DECIMAL(18,2) NULL,
-      DateCreated               DATETIME2     NULL,
-      DateDeleted               DATETIME2     NULL,
-      DateEnd                   DATETIME2     NULL,
-      DateEndPoBC               DATETIME2     NULL,
-      DateLastCalc              DATETIME2     NULL,
-      DateLastModified          DATETIME2     NULL,
-      DateStart                 DATETIME2     NULL,
-      DateStartPoBC             DATETIME2     NULL,
-      ParentRoomPctId           VARCHAR(10)   NULL,
-      RoomPctSpace              DECIMAL(18,2) NULL,
-      RoomPctTime               DECIMAL(18,2) NULL,
-      PrimaryRoom               VARCHAR(5)    NULL,
-      RoomProrate               VARCHAR(10)   NULL,
-      RoomResources             VARCHAR(1000) NULL,
-      RoomSubId                 VARCHAR(10)   NULL,
-      BronzeBatchId             BIGINT        NOT NULL,
-      BronzeLoadTs              DATETIME2(0)  NOT NULL,
-      CONSTRAINT PK_silver_rmpct
+      ProjectActivitySkey        VARCHAR(10)    NOT NULL,
+      ProjectSkey                VARCHAR(10)    NOT NULL,
+      RecordType                 VARCHAR(10)    NULL,
+
+      BalanceToComplete          DECIMAL(19,2)  NULL,
+      AwardedAmount              DECIMAL(19,2)  NULL,
+      Paid                       DECIMAL(19,2)  NULL,
+      Retained                   DECIMAL(19,2)  NULL,
+      Invoiced                   DECIMAL(19,2)  NULL,
+      PayablesRemaining          DECIMAL(19,2)  NULL,
+
+      CostProjectedChanges       DECIMAL(19,2)  NULL,
+      CostPendingChanges         DECIMAL(19,2)  NULL,
+      CostPendingCommitments     DECIMAL(19,2)  NULL,
+      CostApproved               DECIMAL(19,2)  NULL,
+      CostApprovedChanges        DECIMAL(19,2)  NULL,
+      CostOriginal               DECIMAL(19,2)  NULL,
+      CostEstimated              DECIMAL(19,2)  NULL,
+
+      BudgetApprovedChanges      DECIMAL(19,2)  NULL,
+      BudgetApprovedAdjustment   DECIMAL(19,2)  NULL,
+      BudgetApproved             DECIMAL(19,2)  NULL,
+      BudgetEstimated            DECIMAL(19,2)  NULL,
+      BudgetContractApproved     DECIMAL(19,2)  NULL,
+
+      PaidAmount                 DECIMAL(19,2)  NULL,
+      RetainedAmount             DECIMAL(19,2)  NULL,
+      InvoicedAmount             DECIMAL(19,2)  NULL,
+      FinalCostAnticipated       DECIMAL(19,2)  NULL,
+
+      BronzeBatchId             BIGINT         NOT NULL,
+      BronzeLoadTs              DATETIME2(0)   NOT NULL,
+
+      CONSTRAINT PK_silver_fact_project_activity
         PRIMARY KEY CLUSTERED ({paste(TARGET_PRIMARY_KEY, collapse = ', ')})
     );"
   )

@@ -1,0 +1,299 @@
+#' @title PJM Project Fact
+#'
+#' @description
+#' Loads the current project fact dataset from InfBronze.pjm_fact_project into
+#' the Silver layer. The script selects the latest version of each project
+#' record, applies business-friendly naming and data-type conversions, and
+#' publishes a current-state project dataset for reporting and analytical
+#' consumption.
+#'
+#' @database BuildingIntelligence
+#' @schema InfSilver
+#' @table FactProject
+#'
+#' @source InfBronze.pjm_fact_project
+#'
+#' @load_type Full refresh from latest Bronze records
+#' @grain One row per project
+#'
+#' @filters Only the most recent Bronze record version is retained for each
+#'   project identifier
+#' @filters Records are excluded if no current version exists in Bronze
+#'
+#' @consumers TODO
+#'
+#' @column ProjectSkey Project surrogate key
+#' @column PropertySkey Associated property surrogate key
+#' @column TargetFinishDate Planned project completion date
+#' @column TargetStartDate Planned project start date
+#' @column EstimatedPjmFees Estimated project management fees
+#' @column EstimatedBudget Estimated project budget
+#' @column CharterDate Project charter date
+#' @column RentableArea Associated rentable area
+#' @column UsableArea Associated usable area
+#' @column ProjectStatus Current project status
+#' @column ProjectPhase Current project phase
+#' @column ReportingHierarchySkey Reporting hierarchy surrogate key
+#' @column BronzeBatchId Source Bronze batch identifier
+#' @column BronzeLoadTs Timestamp of the Bronze record version selected
+#'
+#' @notes
+#' Data is sourced from InfBronze.pjm_fact_project.
+#'
+#' This table represents the current-state project fact dataset and provides
+#' project-level budget, fee, schedule, property, and status information for
+#' downstream reporting and analytical consumption.
+#'
+#' Technical source-system attribute names are transformed into
+#' business-oriented field names and key financial, area, and date fields are
+#' converted to analytical data types.
+#'
+#' Historical project versions are retained in the Bronze layer. Only the
+#' most recent version of each project record is published to Silver.
+#'
+#' This dataset serves as the central project-level fact table for project
+#' management reporting and is expected to join with project activity,
+#' project role, contact, client, and reporting hierarchy dimensions.
+#'
+#' @owner David Rattray
+#' @last_reviewed 2026-12-04
+
+# For server logging
+# Begin timer
+task_start <- Sys.time()
+
+# Setup necessary variables
+ETL_STATUS <- "DEV"
+SQL_SERVER <- if (ETL_STATUS == "PROD") {
+  "dynamo.idir.bcgov\\CA_PRD"
+} else {
+  "windfarm.idir.bcgov\\CA_TST"
+}
+DB_NAME <- "BuildingIntelligence"
+SCHEMA_NAME <- "InfSilver"
+TABLE_NAME <- "FactProject"
+SOURCE_SCHEMA <- "InfBronze"
+SOURCE_TABLE <- "pjm_fact_project"
+SOURCE_PRIMARY_KEY <- c("project_skey")
+TARGET_PRIMARY_KEY <- c("ProjectSkey")
+TARGET_TABLE <- DBI::Id(schema = SCHEMA_NAME, table = TABLE_NAME)
+TEMP_TABLE <- paste0("#", TABLE_NAME, "Temp")
+API_NAME <- "CBRE"
+SCRIPT_NAME <- if (ETL_STATUS == "PROD") {
+  paste0("PROD-", TABLE_NAME)
+} else {
+  paste0("TEST-", TABLE_NAME)
+}
+BATCH_ID <- as.numeric(format(task_start, "%Y%m%d%H%M%S", tz = "UTC"))
+AUDIT_TABLE <- DBI::Id(schema = "ServerLogs", table = SCHEMA_NAME)
+MIN_ROW_RATIO <- 0.9 # abort if the new load is under 90% of the current row count
+
+# Connect to SQL database
+con <- dbConnect(
+  odbc(),
+  driver = "ODBC Driver 17 for SQL Server",
+  server = SQL_SERVER,
+  database = DB_NAME,
+  Trusted_Connection = "Yes"
+)
+
+# Query Datasets ####
+# query <- dbSendQuery(con, "SELECT * FROM InfBronze.pjm_fact_project")
+# bronze_data <- dbFetch(query, n = -1)
+# dbClearResult(query)
+pk_cols <- paste(SOURCE_PRIMARY_KEY, collapse = ", ")
+query <- dbSendQuery(
+  con,
+  glue::glue(
+    "
+  SELECT *
+    FROM (
+      SELECT
+      {pk_cols},
+      project_duration,
+      property_skey,
+      target_finish_date,
+      target_start_date,
+      estimated_pjm_fees,
+      estimated_budget,
+      charter_date,
+      rentable_area,
+      usable_area,
+      project_status,
+      project_phase,
+      project_contingency_percent,
+      reporting_hierarchy_skey,
+      row_hash,
+      bronze_batch_id,
+      bronze_load_ts,
+      ROW_NUMBER() OVER (
+        PARTITION BY {pk_cols} ORDER BY bronze_load_ts DESC
+      ) as rn
+      FROM {SOURCE_SCHEMA}.{SOURCE_TABLE}
+    ) ranked
+  WHERE rn = 1
+  "
+  )
+)
+bronze_data <- dbFetch(query, n = -1)
+dbClearResult(query)
+
+data <- bronze_data |>
+  select(-c(rn)) |>
+  # mutate(across(everything(), trimws)) |> # I haven't noticed any need to trim whitespace but maybe need at some point
+  mutate(
+    ProjectSkey = as.character(project_skey),
+    PropertySkey = as.character(property_skey),
+    TargetFinishDate = as.POSIXct(
+      target_finish_date,
+      format = "%Y-%m-%dT%H:%M:%OSZ",
+      tz = "UTC"
+    ),
+    TargetStartDate = as.POSIXct(
+      target_start_date,
+      format = "%Y-%m-%dT%H:%M:%OSZ",
+      tz = "UTC"
+    ),
+    EstimatedPjmFees = as.double(estimated_pjm_fees),
+    EstimatedBudget = as.double(estimated_budget),
+    CharterDate = as.POSIXct(
+      charter_date,
+      format = "%Y-%m-%dT%H:%M:%OSZ",
+      tz = "UTC"
+    ),
+    RentableArea = as.double(rentable_area),
+    UsableArea = as.double(usable_area),
+    ProjectStatus = project_status,
+    ProjectPhase = project_phase,
+    ReportingHierarchySkey = as.character(reporting_hierarchy_skey),
+    BronzeBatchId = as.numeric(bronze_batch_id),
+    BronzeLoadTs = as.POSIXct(bronze_load_ts, tz = "UTC"),
+    .keep = "none",
+    .before = everything()
+  )
+
+# dbRemoveTable(con, TARGET_TABLE)
+if (!dbExistsTable(con, TARGET_TABLE)) {
+  sql <- glue::glue(
+    "CREATE TABLE
+    {SCHEMA_NAME}.{TABLE_NAME}
+    (
+      ProjectSkey               VARCHAR(10)    NOT NULL,
+      PropertySkey              VARCHAR(10)    NULL,
+      TargetFinishDate          DATETIME2      NULL,
+      TargetStartDate           DATETIME2      NULL,
+      EstimatedPjmFees          DECIMAL(19,2)  NULL,
+      EstimatedBudget           DECIMAL(19,2)  NULL,
+      CharterDate               DATETIME2      NULL,
+      RentableArea              DECIMAL(19,2)  NULL,
+      UsableArea                DECIMAL(19,2)  NULL,
+      ProjectStatus             VARCHAR(20)    NULL,
+      ProjectPhase              VARCHAR(20)    NULL,
+      ReportingHierarchySkey    VARCHAR(10)    NULL,
+      BronzeBatchId             BIGINT         NOT NULL,
+      BronzeLoadTs              DATETIME2(0)   NOT NULL,
+      CONSTRAINT PK_silver_fact_project PRIMARY KEY CLUSTERED ({paste(TARGET_PRIMARY_KEY, collapse = ', ')})
+    );"
+  )
+
+  dbExecute(con, sql)
+}
+
+etl_error <- NULL
+
+dbBegin(con)
+
+tryCatch(
+  {
+    prior_n <- dbGetQuery(
+      con,
+      glue::glue("SELECT COUNT(*) AS n FROM {SCHEMA_NAME}.{TABLE_NAME}")
+    )$n
+
+    # Guard 1: nothing came back from bronze
+    if (nrow(data) == 0) {
+      stop(
+        "Bronze query returned 0 rows; aborting to protect the silver table."
+      )
+    }
+
+    # Guard 2: suspiciously small load compared to what's there now
+    # (skipped on the first run, when the table is empty)
+    if (prior_n > 0 && nrow(data) < prior_n * MIN_ROW_RATIO) {
+      stop(sprintf(
+        "Partial load suspected: %d rows to load vs %d currently in silver (threshold %.0f%%).",
+        nrow(data),
+        prior_n,
+        MIN_ROW_RATIO * 100
+      ))
+    }
+
+    dbExecute(con, glue::glue("DELETE FROM {SCHEMA_NAME}.{TABLE_NAME}"))
+    dbAppendTable(con, TARGET_TABLE, data)
+
+    # Guard 3: confirm everything actually landed before committing
+    new_n <- dbGetQuery(
+      con,
+      glue::glue("SELECT COUNT(*) AS n FROM {SCHEMA_NAME}.{TABLE_NAME}")
+    )$n
+    if (new_n != nrow(data)) {
+      stop(sprintf(
+        "Row count mismatch after insert: expected %d, found %d.",
+        nrow(data),
+        new_n
+      ))
+    }
+    audit_row <<- tibble(
+      load_ts = as.POSIXct(task_start, tz = "UTC"),
+      batch_id = as.numeric(format(task_start, "%Y%m%d%H%M%S", tz = "UTC")),
+      source_system = API_NAME,
+      source_table = SOURCE_TABLE,
+      output_table = TABLE_NAME,
+      data_rows = nrow(data)
+    )
+    dbCommit(con)
+    cat(
+      "ETL complete — Audit Row Created:",
+      audit_row$data_rows,
+      " rows of data.",
+      "\n"
+    )
+  },
+  error = function(e) {
+    dbRollback(con)
+    etl_error <<- e
+    # Good spot for the audit-table failure record once that's built
+    stop(e)
+  }
+)
+
+task_end <- Sys.time()
+task_duration <- interval(task_start, task_end) / dseconds()
+
+audit_row <- audit_row |>
+  mutate(Duration = round(task_duration, digits = 2))
+
+DBI::dbAppendTable(con, AUDIT_TABLE, audit_row)
+
+if (is.null(etl_error)) {
+  log_daily_etl_run(
+    api_name = API_NAME,
+    script_name = SCRIPT_NAME,
+    table_name = TABLE_NAME,
+    duration = task_duration,
+    status = "SUCCESS",
+    n_inserted = nrow(data),
+    n_updated = NA,
+    n_deleted = NA,
+    message = "ETL completed successfully"
+  )
+} else {
+  log_daily_etl_run(
+    api_name = API_NAME,
+    script_name = SCRIPT_NAME,
+    table_name = TABLE_NAME,
+    status = "FAILURE",
+    message = substr(etl_error$message, 1, 500)
+  )
+  stop(etl_error)
+}
