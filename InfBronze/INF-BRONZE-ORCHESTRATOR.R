@@ -73,7 +73,7 @@ scripts <- c(
   "InfBronze/Scripts/pjm_dim_project.R",
   "InfBronze/Scripts/pjm_fact_project_activity.R",
   "InfBronze/Scripts/pjm_fact_project_role.R",
-  "InfBronze/Scripts/pjm_fact_project.R",
+  "InfBronze/Scripts/pjm_fact_project.R"
 )
 
 # -- Per-script result tracking --
