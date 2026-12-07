@@ -22,7 +22,7 @@
 #' @filters Missing records from the current source extract are identified and
 #'   logged separately for downstream processing
 #'
-#' @consumers TODO
+#' @consumers InfSilver.ArchibusProperty
 #'
 #' @column property_pr_id Property identifier from the source system
 #' @column property_name Property name

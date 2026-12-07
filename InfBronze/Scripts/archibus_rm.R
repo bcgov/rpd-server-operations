@@ -22,7 +22,7 @@
 #' @filters Missing records from the current source extract are identified and
 #'   logged separately for downstream processing
 #'
-#' @consumers TODO
+#' @consumers InfSilver.ArchibusRoom
 #'
 #' @column rm_bl_id Building identifier associated with the room
 #' @column rm_fl_id Floor identifier associated with the room

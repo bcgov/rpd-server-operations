@@ -1,22 +1,28 @@
-#' @title PJM Dimension Project
+#' @title pjm_dim_project
 #'
 #' @description
-#' Retrieves project dimension records from the CBRE Project Management
-#' platform and stores a historized copy in the Bronze layer. Records are
-#' loaded with source-system metadata, project classifications, status
-#' indicators, client information, administrative attributes, and historical
-#' change tracking information for downstream Silver and Gold transformations.
+#' Loads project dimension records from the CBRE EDP API into the Bronze
+#' layer. The script extracts project reference information, including
+#' project identifiers, classifications, organizational relationships,
+#' status indicators, financial attributes, and project health assessments.
+#' Row-level hashes are computed to detect changes, incoming records are
+#' classified as new, changed, or unchanged, and historical versions are
+#' retained to support Bronze layer auditing and change tracking.
 #'
 #' @database BuildingIntelligence
 #' @schema InfBronze
 #' @table pjm_dim_project
 #'
-#' @source CBRE Project Management dim_project entity
+#' @source CBRE EDP API pjm_dim_project_vw entity
 #'
-#' @load_type Incremental historized load
-#' @grain One row per project dimension record version
+#' @load_type Incremental append with hash-based change detection
+#' @grain One row per project dimension record version per bronze load timestamp
 #'
-#' @filters No source-side filters applied
+#' @filters Records are retrieved only for the configured ETL extraction window
+#' @filters Technical metadata fields are excluded from row-hash calculations
+#'   to avoid false-positive change detection
+#' @filters Missing records from the current source extract are identified and
+#'   logged separately for downstream processing
 #'
 #' @consumers InfSilver.PjmDimProject
 #'
@@ -25,33 +31,61 @@
 #' @column source_unique_id Source-system unique identifier
 #' @column project_number Project number
 #' @column project_name Project name
-#' @column project_status Current project status
-#' @column project_type Project classification
+#' @column project_type Project type classification
+#' @column standard_project_type Standardized project type classification
+#' @column project_currency Project currency code
+#' @column project_created_date Project creation date
+#' @column client_project_number Client-assigned project number
 #' @column client_project_status Client project status
 #' @column client_skey Associated client surrogate key
 #' @column source_client_name Source client name
+#' @column csf_id Source CSF identifier
+#' @column csf_projecttype CSF project type classification
+#' @column csf_projectsubtype CSF project subtype classification
+#' @column csf_programtype CSF program type classification
+#' @column csf_fundingtype CSF funding type
+#' @column csf_fundingsource CSF funding source
+#' @column csf_percentcomplete Project completion percentage
+#' @column csf_totalforecastfinalcost Total forecast final project cost
+#' @column csf_pjmfeepercentage Project management fee percentage
+#' @column csf_scopehealth Scope health classification
+#' @column risk_status Project risk status
+#' @column schedule_health Project schedule health assessment
+#' @column budget_health Project budget health assessment
+#' @column overall_project_health Overall project health assessment
+#' @column project_budget Project budget information
+#' @column project_schedule Project schedule information
+#' @column risks_assumptions_constraints Project risks, assumptions, and constraints
+#' @column is_active Source project active indicator
+#' @column record_type Project record classification
 #' @column source_record_hash Source-system supplied record hash
 #' @column edp_delete_f Source deletion indicator
-#' @column row_hash Copilot-generated business-content hash
-#' @column bronze_batch_id Bronze load batch identifier
-#' @column bronze_load_ts Bronze load timestamp
+#' @column row_hash MD5 hash of tracked business attributes used for change detection
+#' @column bronze_batch_id ETL batch identifier for the load execution
+#' @column bronze_load_ts UTC timestamp when the Bronze record version was loaded
 #'
 #' @notes
-#' Data is sourced from the CBRE Project Management platform.
+#' Data is sourced from the CBRE EDP API rather than directly from a
+#' database table.
 #'
-#' The Bronze layer preserves source-system values with minimal
-#' transformation and retains historical versions of project records when
-#' business attributes change.
+#' This entity contains project reference and administrative information
+#' associated with CBRE project management activities, including project
+#' classifications, client relationships, organizational attributes,
+#' financial information, and project health assessments.
 #'
-#' row_hash excludes source-system audit fields and is used to detect
-#' business-content changes across loads.
-#'
-#' Records marked as deleted in the source system are retained for
-#' historical tracking.
-#'
-#' Large descriptive fields such as project comments, objectives, scope,
-#' schedules, budgets, administration notes, and risk assessments are
+#' Large descriptive fields, including project comments, objectives, scope,
+#' schedules, budgets, administration notes, and risk assessments, are
 #' preserved without business transformations in the Bronze layer.
+#'
+#' A hash-gating process classifies rows as New, Changed, or Unchanged before
+#' loading. Historical versions are retained through the composite primary key
+#' of (project_skey, bronze_load_ts).
+#'
+#' Source-system audit metadata and the project surrogate key are excluded
+#' from row-hash calculations.
+#'
+#' Missing records from the source extract are identified during processing
+#' and recorded for downstream auditing and soft-delete workflows.
 #'
 #' @owner David Rattray
 #' @last_reviewed 2026-12-03

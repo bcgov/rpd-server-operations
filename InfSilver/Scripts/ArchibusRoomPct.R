@@ -20,7 +20,7 @@
 #'   occupancy assignment identifier
 #' @filters Records are excluded if no current version exists in Bronze
 #'
-#' @consumers TODO
+#' @consumers InfGold.FacilityDetail, InfGold.SpaceAllocation
 #'
 #' @column RoomPctId Unique room occupancy assignment identifier
 #' @column BuildingId Building identifier

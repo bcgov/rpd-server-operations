@@ -1,4 +1,4 @@
-#' @title PJM Dimension Contact
+#' @title pjm_dim_contact
 #'
 #' @description
 #' Retrieves contact dimension records from the CBRE Project Management

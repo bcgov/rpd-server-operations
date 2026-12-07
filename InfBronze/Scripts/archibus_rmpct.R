@@ -24,7 +24,7 @@
 #' @filters Missing records from the current source extract are identified and
 #'   logged separately for downstream processing
 #'
-#' @consumers TODO
+#' @consumers InfSilver.ArchibusRoomPct
 #'
 #' @column rmpct_pct_id Occupancy assignment identifier
 #' @column rmpct_em_id Employee identifier assigned to the room

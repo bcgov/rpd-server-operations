@@ -22,7 +22,7 @@
 #' @filters Missing records from the current source extract are identified and
 #'   logged separately for downstream processing
 #'
-#' @consumers TODO
+#' @consumers InfSilver.ArchibusLease
 #'
 #' @column ls_ls_id Lease identifier from the source system
 #' @column ls_bl_id Associated building identifier

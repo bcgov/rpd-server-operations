@@ -19,7 +19,7 @@
 #'   (fl_bl_id, fl_fl_id) key combination
 #' @filters Records are excluded if no current version exists in Bronze
 #'
-#' @consumers TODO
+#' @consumers InfGold.
 #'
 #' @column BuildingId Building identifier
 #' @column FloorId Floor identifier within the building

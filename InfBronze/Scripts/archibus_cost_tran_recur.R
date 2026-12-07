@@ -22,7 +22,7 @@
 #' @filters Missing records from the current source extract are identified and
 #'   logged separately for downstream processing
 #'
-#' @consumers TODO
+#' @consumers InfSilver.
 #'
 #' @column cost_tran_recur_cost_tran_recur_id_key Unique recurring transaction identifier
 #' @column cost_tran_recur_cost_cat_id Cost category identifier
