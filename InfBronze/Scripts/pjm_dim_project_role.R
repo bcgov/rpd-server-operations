@@ -1,4 +1,4 @@
-#' @title PJM Dimension Project Role
+#' @title pjm_dim_project_role
 #'
 #' @description
 #' Retrieves project-role reference records from the CBRE Project Management

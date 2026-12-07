@@ -24,7 +24,7 @@
 #' @filters Missing records from the current source extract are identified and
 #'   logged separately for downstream processing
 #'
-#' @consumers TODO
+#' @consumers InfSilver.
 #'
 #' @column project_project_id_key Unique project identifier
 #' @column project_project_name Project name or title

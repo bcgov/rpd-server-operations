@@ -22,7 +22,7 @@
 #' @filters Missing records from the current source extract are identified and
 #'   logged separately for downstream processing
 #'
-#' @consumers TODO
+#' @consumers InfSilver.
 #'
 #' @column projteam_project_id Associated project identifier
 #' @column projteam_member_id Project team member identifier

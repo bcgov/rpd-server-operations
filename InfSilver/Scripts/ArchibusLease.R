@@ -19,7 +19,7 @@
 #'   lease identifier
 #' @filters Records are excluded if no current version exists in Bronze
 #'
-#' @consumers TODO
+#' @consumers InfGold.SpaceAllocation
 #'
 #' @column LeaseId Lease identifier
 #' @column LeaseParentId Parent lease identifier

@@ -22,7 +22,7 @@
 #' @filters Missing records from the current source extract are identified and
 #'   logged separately for downstream processing
 #'
-#' @consumers TODO
+#' @consumers InfSilver.
 #'
 #' @column cost_cat_cost_cat_id Cost category identifier
 #' @column cost_cat_description Cost category description

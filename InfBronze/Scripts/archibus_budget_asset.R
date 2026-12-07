@@ -24,7 +24,7 @@
 #' @filters Missing records are identified solely by key comparison because
 #'   the source entity does not provide a status field for missing-record handling
 #'
-#' @consumers TODO
+#' @consumers InfSilver.
 #'
 #' @column budget_asset_asset_id Asset identifier
 #' @column budget_asset_budget_id Budget identifier

@@ -20,7 +20,7 @@
 #'   (dp_dv_id, dp_dp_id) key combination
 #' @filters Records are excluded if no current version exists in Bronze
 #'
-#' @consumers TODO
+#' @consumers InfGold.FacilityDetail, InfGold.ORG2000, InfGold.SpaceAllocation
 #'
 #' @column DepartmentId Department identifier
 #' @column DepartmentName Department name

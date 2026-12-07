@@ -1,4 +1,4 @@
-#' @title PJM Fact Project Role
+#' @title pjm_fact_project_role
 #'
 #' @description
 #' Retrieves project-role relationship records from the CBRE Project

@@ -7,8 +7,6 @@
 #' Silver layer and enriches address data using the BC Address Geocoder to
 #' validate and improve location quality.
 #'
-#' TODO: confirm and expand this description (intended use, who relies on it).
-#'
 #' @database  BuildingIntelligence
 #' @schema    InfGold
 #' @table     FacilityDetail
@@ -23,7 +21,7 @@
 #' @filters   Only active status buildings and properties
 #' @filters   Only actual properties, remove any internal dummy locations for financial processing
 #'
-#' @consumers Space Allocation and other reports that want cleaned up address information
+#' @consumers InfGold.SpaceAllocation
 #'
 #' @column    RefreshDate  Time the table was last reloaded
 #' @column    Identifier

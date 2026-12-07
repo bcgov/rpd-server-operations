@@ -32,6 +32,7 @@ layers:
       - ArchibusDepartment
       - ArchibusDivision
       - ArchibusFloors
+      - ArchibusLease
       - ArchibusProperty
       - ArchibusRoom
       - ArchibusRoomPct

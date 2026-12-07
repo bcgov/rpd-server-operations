@@ -29,10 +29,7 @@
 #' @filters Room allocations with retired or rejected room statuses are excluded
 #' @filters Common rooms not associated with allocation agreements are excluded
 #'
-#' @consumers Portfolio space allocation reporting
-#' @consumers Occupancy analysis
-#' @consumers Lease utilization reporting
-#' @consumers Internal property portfolio dashboards
+#' @consumers End Users
 #'
 #' @column RefreshDate Timestamp when the dataset was refreshed
 #' @column BuildingLandKey Unified facility allocation key
