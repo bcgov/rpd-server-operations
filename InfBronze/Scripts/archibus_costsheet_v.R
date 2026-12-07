@@ -23,7 +23,7 @@
 #' @filters Missing records from the current source extract are identified and
 #'   logged separately for downstream processing
 #'
-#' @consumers TODO
+#' @consumers InfSilver.
 #'
 #' @column costsheet_v_ls_id Lease identifier
 #' @column costsheet_v_net_effective_rate Net effective lease rate

@@ -37,7 +37,7 @@ max_results = 100
 if (dry_run) {
   start_time <- "2026-10-26 00:00"
 } else {
-  start_time <- etl_window$jira_start_time
+  start_time <- "2026-10-26 00:00"##etl_window$jira_start_time
 }
 
 # Issues Loop ####
@@ -155,6 +155,47 @@ Issues <- data |>
     })
   ) |>
   select(-c(InfTeam))
+
+linked_issues <- purrr::map_dfr(
+  data$issues,
+  function(issue) {
+
+    if (length(issue$fields$issuelinks) == 0) {
+      return(NULL)
+    }
+
+    purrr::map_dfr(
+      issue$fields$issuelinks,
+      function(link) {
+
+        if (!is.null(link$outwardIssue)) {
+
+          related_key <- link$outwardIssue$key
+          relationship <- link$type$outward
+
+        } else if (!is.null(link$inwardIssue)) {
+
+          related_key <- link$inwardIssue$key
+          relationship <- link$type$inward
+
+        } else {
+
+          related_key <- NA_character_
+          relationship <- link$type$name
+
+        }
+
+        tibble(
+          IssueKey = issue$key,
+          LinkType = link$type$name,
+          Direction = relationship,
+          RelatedIssueKey = related_key
+        )
+      }
+    )
+  }
+)
+
 
 # Helper functions ####
 parse_jira_dt <- function(x) {
@@ -434,6 +475,9 @@ if (dry_run) {
   View(Issues)
   print(head(Comments, 20))
   View(Comments)
+  cat("Linked Issues:\n")
+  print(linked_issues)
+  View(linked_issues)
   stop("Dry run finished. Nothing was written to the database.")
 }
 
@@ -474,6 +518,44 @@ col_defs <- "
 
 if (!dbExistsTable(con, target_table)) {
   dbExecute(con, paste0("CREATE TABLE ", full_target, " (", col_defs, ");"))
+}
+
+# ---- Linked Issues table setup ----
+
+linked_issues_table <- paste0(dashboard_id, "_LinkedIssues")
+target_table2 <- DBI::Id(schema = schema_name, table = linked_issues_table)
+full_linked_issues <- paste0(schema_name, ".", linked_issues_table)
+temp_linked_issues <- paste0("#", linked_issues_table, "Temp")
+
+linked_issues <- linked_issues |>
+  mutate(
+    RefreshDate = Sys.time(),
+    .before = everything()
+  )
+
+linked_issues_col_defs <- "
+
+ RefreshDate DATETIME2(3) NOT NULL,
+ IssueKey NVARCHAR(20) NOT NULL,
+ LinkType NVARCHAR(100) NULL,
+ Direction NVARCHAR(100) NULL,
+ RelatedIssueKey NVARCHAR(20) NULL
+
+"
+
+if (!dbExistsTable(con, target_table2)) {
+
+  dbExecute(
+    con,
+    paste0(
+      "CREATE TABLE ",
+      full_linked_issues,
+      " (",
+      linked_issues_col_defs,
+      ");"
+    )
+  )
+
 }
 
 # ---- Comments table setup ----
@@ -587,6 +669,88 @@ tryCatch(
       )
     )
 
+    # ---- Linked Issues ----
+
+    n_links_updated <- 0
+    n_links_inserted <- 0
+
+    if (nrow(linked_issues) > 0) {
+
+      if (dbExistsTable(con, temp_linked_issues)) {
+        dbRemoveTable(con, temp_linked_issues)
+      }
+
+      dbExecute(
+        con,
+        paste0(
+          "CREATE TABLE ",
+          temp_linked_issues,
+          " (",
+          linked_issues_col_defs,
+          ");"
+        )
+      )
+
+      dbWriteTable(
+        con,
+        name = temp_linked_issues,
+        value = linked_issues,
+        append = TRUE,
+        overwrite = FALSE
+      )
+
+      n_links_updated <- dbExecute(
+        con,
+        paste0(
+          "UPDATE tgt
+       SET
+         tgt.RefreshDate = src.RefreshDate,
+         tgt.Direction = src.Direction
+       FROM ",
+          full_linked_issues,
+          " tgt
+       INNER JOIN ",
+          temp_linked_issues,
+          " src
+       ON tgt.IssueKey = src.IssueKey
+       AND tgt.LinkType = src.LinkType
+       AND tgt.RelatedIssueKey = src.RelatedIssueKey;"
+        )
+      )
+
+      n_links_inserted <- dbExecute(
+        con,
+        paste0(
+          "INSERT INTO ",
+          full_linked_issues,
+          "
+      (
+        RefreshDate,
+        IssueKey,
+        LinkType,
+        Direction,
+        RelatedIssueKey
+      )
+      SELECT
+        src.RefreshDate,
+        src.IssueKey,
+        src.LinkType,
+        src.Direction,
+        src.RelatedIssueKey
+      FROM ",
+          temp_linked_issues,
+          " src
+      LEFT JOIN ",
+          full_linked_issues,
+          " tgt
+      ON tgt.IssueKey = src.IssueKey
+      AND tgt.LinkType = src.LinkType
+      AND tgt.RelatedIssueKey = src.RelatedIssueKey
+      WHERE tgt.IssueKey IS NULL;"
+        )
+      )
+    }
+
     # ---- Comments (same transaction as Issues) ----
     n_comments_updated <- 0
     n_comments_inserted <- 0
@@ -655,6 +819,10 @@ tryCatch(
       n_updated,
       "| inserted:",
       n_inserted,
+      "| links updated",
+      n_links_updated,
+      "| links inserted",
+      n_links_inserted,
       "| comments updated:",
       n_comments_updated,
       "| comments inserted:",

@@ -20,7 +20,7 @@
 #'   property identifier
 #' @filters Records are excluded if no current version exists in Bronze
 #'
-#' @consumers TODO
+#' @consumers InfGold.FacilityDetail, InfGold.SpaceAllocation
 #'
 #' @column PropertyId Property identifier
 #' @column PropertyName Property name

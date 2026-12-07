@@ -20,7 +20,7 @@
 #'   division identifier
 #' @filters Records are excluded if no current version exists in Bronze
 #'
-#' @consumers TODO
+#' @consumers InfGold.FacilityDetail, InfGold.ORG2000, InfGold.SpaceAllocation
 #'
 #' @column DivisionId Division identifier
 #' @column DivisionName Division name

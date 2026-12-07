@@ -19,7 +19,7 @@
 #'
 #' @filters No filter conditions
 #'
-#' @consumers TODO
+#' @consumers End users
 #'
 #' @column RefreshDate Timestamp when the dataset was refreshed
 #' @column Division Division name

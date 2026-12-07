@@ -1,4 +1,4 @@
-#' @title dim_project_activity
+#' @title pjm_dim_project_activity
 #'
 #' @description
 #' Loads project activity hierarchy records from the CBRE EDP API into the
@@ -9,7 +9,7 @@
 #'
 #' @database BuildingIntelligence
 #' @schema InfBronze
-#' @table dim_project_activity
+#' @table pjm_dim_project_activity
 #'
 #' @source CBRE EDP API dim_project_activity_vw entity
 #'
@@ -22,7 +22,7 @@
 #' @filters Missing records from the current source extract are identified and
 #'   logged separately for downstream processing
 #'
-#' @consumers TODO
+#' @consumers InfSilver.DimProjectActivity
 #'
 #' @column project_activity_skey Project activity surrogate key
 #' @column workbreakdown_id Work breakdown structure identifier

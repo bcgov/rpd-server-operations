@@ -18,6 +18,7 @@ layers:
     run_order:
       - FacilityDetail
       - ORG2000
+      - SpaceAllocation
 
   - name: InfSilver
     title: Silver layer
@@ -31,8 +32,10 @@ layers:
       - ArchibusDepartment
       - ArchibusDivision
       - ArchibusFloors
+      - ArchibusLease
       - ArchibusProperty
       - ArchibusRoom
+      - ArchibusRoomPct
 
   - name: InfBronze
     title: Bronze layer
@@ -59,3 +62,10 @@ layers:
       - archibus_property
       - archibus_rm
       - archibus_rmpct
+      - pjm_dim_contact
+      - pjm_dim_project_activity
+      - pjm_dim_project_role
+      - pjm_dim_project
+      - pjm_fact_project_activity
+      - pjm_fact_project_role
+      - pjm_fact_project

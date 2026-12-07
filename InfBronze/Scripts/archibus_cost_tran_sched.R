@@ -22,7 +22,7 @@
 #' @filters Missing records from the current source extract are identified and
 #'   logged separately for downstream processing
 #'
-#' @consumers TODO
+#' @consumers InfSilver.
 #'
 #' @column cost_tran_sched_cost_tran_sched_id Scheduled transaction identifier
 #' @column cost_tran_sched_cost_tran_recur_id Associated recurring transaction identifier

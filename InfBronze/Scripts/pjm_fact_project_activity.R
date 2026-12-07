@@ -2,10 +2,11 @@
 #'
 #' @description
 #' Loads project activity financial records from the CBRE EDP API into the
-#' Bronze layer. The script extracts project activity metrics for the configured
-#' ETL window, computes row-level hashes to detect changes, classifies incoming
-#' records as new, changed, or unchanged, and appends historical versions to
-#' support Bronze layer auditing and change tracking.
+#' Bronze layer. The script extracts project activity financial measures,
+#' including budgets, commitments, payments, invoicing, and anticipated costs,
+#' computes row-level hashes to detect changes, classifies incoming records
+#' as new, changed, or unchanged, and appends historical versions to support
+#' Bronze layer auditing and change tracking.
 #'
 #' @database BuildingIntelligence
 #' @schema InfBronze
@@ -14,7 +15,7 @@
 #' @source CBRE EDP API pjm_fact_project_activity_vw entity
 #'
 #' @load_type Incremental append with hash-based change detection
-#' @grain One row per project activity version per bronze load timestamp
+#' @grain One row per project activity record version per bronze load timestamp
 #'
 #' @filters Records are retrieved only for the configured ETL extraction window
 #' @filters Technical metadata fields are excluded from row-hash calculations
@@ -22,32 +23,55 @@
 #' @filters Missing records from the current source extract are identified and
 #'   logged separately for downstream processing
 #'
-#' @consumers TODO
+#' @consumers InfSilver.FactProjectActivity
 #'
 #' @column project_activity_skey Project activity surrogate key
-#' @column project_skey Project surrogate key
-#' @column workbreakdown_id Related work breakdown structure identifier
-#' @column record_type Project activity record type
-#' @column activity financial and budget fields Project cost, budget, invoice,
-#'   payment, retention, commitment, and forecast measures
-#' @column edp_delete_f Source deletion indicator flag
-#' @column row_hash MD5 hash of tracked business attributes used for change detection
+#' @column project_skey Associated project surrogate key
+#' @column record_type Project activity record classification
+#' @column balance_to_complete Remaining balance to complete
+#' @column awarded_amount Awarded amount
+#' @column paid Paid value
+#' @column retained Retained value
+#' @column invoiced Invoiced value
+#' @column payables_remaining_total_value Total remaining payables
+#' @column cost_projected_changes_total_value Total projected cost changes
+#' @column cost_pending_changes_total_value Total pending cost changes
+#' @column cost_pending_commitments_total_value Total pending commitments
+#' @column cost_approved_total_value Total approved costs
+#' @column cost_approved_changes_total_value Total approved cost changes
+#' @column cost_original_total_value Original cost amount
+#' @column cost_estimated_total_value Estimated cost amount
+#' @column budget_approved_changes_total_value Total approved budget changes
+#' @column budget_approved_adjustment_total_value Total approved budget adjustments
+#' @column budget_approved_total_value Total approved budget
+#' @column budget_estimated_total_value Total estimated budget
+#' @column budget_contract_approved_total_value Total approved contract budget
+#' @column paid_amount Paid amount measure
+#' @column retained_amount Retained amount measure
+#' @column invoiced_amount Invoiced amount measure
+#' @column budget_adjustments_total_value Total budget adjustments
+#' @column anticipated_final_cost Anticipated final project cost
 #' @column bronze_batch_id ETL batch identifier for the load execution
 #' @column bronze_load_ts UTC timestamp when the Bronze record version was loaded
 #'
 #' @notes
-#' Data is sourced from the CBRE EDP API rather than directly from a database
-#' table.
+#' Data is sourced from the CBRE EDP API rather than directly from a
+#' database table.
 #'
-#' This entity contains project activity financial measures and budget-related
-#' metrics used for project management reporting and analysis.
+#' This entity contains project activity financial measures used to track
+#' project budgets, approved and pending costs, commitments, payments,
+#' invoicing, retention, and anticipated final costs.
+#'
+#' Financial measures are preserved as received from the source system.
+#' Data-type conversions and business-oriented column naming are performed
+#' in the downstream Silver layer.
 #'
 #' A hash-gating process classifies rows as New, Changed, or Unchanged before
 #' loading. Historical versions are retained through the composite primary key
 #' of (project_activity_skey, bronze_load_ts).
 #'
-#' Missing records from the source extract are identified during processing and
-#' recorded for downstream auditing and soft-delete workflows.
+#' Missing records from the source extract are identified during processing
+#' and recorded for downstream auditing and soft-delete workflows.
 #'
 #' @owner David Rattray
 #' @last_reviewed 2026-11-30
@@ -205,20 +229,6 @@ if (!dbExistsTable(con, TARGET_TABLE)) {
   )
   dbExecute(con, sql)
 }
-
-# Initial Setup ####
-# data <- raw_data |>
-#   purrr::pluck("data")
-#
-# tracked_cols <- get_tracked_cols(data, EXCLUDED_FROM_HASH)
-#
-# hashed <- add_row_hash(data, PRIMARY_KEY, tracked_cols) |>
-#   mutate(
-#     bronze_load_ts = as.POSIXct(task_start, tz = "UTC"),
-#     bronze_batch_id = BATCH_ID
-#   )
-#
-# DBI::dbAppendTable(con, TARGET_TABLE, hashed)
 
 etl_error <- NULL
 

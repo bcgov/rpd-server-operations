@@ -1,3 +1,53 @@
+#' @title pjm_dim_project_role
+#'
+#' @description
+#' Retrieves project-role reference records from the CBRE Project Management
+#' platform and stores a historized copy in the Bronze layer. Records define
+#' project-role classifications and associated source-system metadata for
+#' downstream Silver and Gold transformations.
+#'
+#' @database BuildingIntelligence
+#' @schema InfBronze
+#' @table pjm_dim_project_role
+#'
+#' @source CBRE Project Management dim_project_role entity
+#'
+#' @load_type Incremental historized load
+#' @grain One row per project role record version
+#'
+#' @filters No source-side filters applied
+#'
+#' @consumers InfSilver.PjmDimProjectRole
+#'
+#' @column project_role_skey Project role surrogate key
+#' @column project_role Project role name or classification
+#' @column source_unique_id Source-system unique identifier
+#' @column client_skey Associated client surrogate key
+#' @column source_record_hash Source-system supplied record hash
+#' @column edp_delete_f Source deletion indicator
+#' @column row_hash Copilot-generated business-content hash
+#' @column bronze_batch_id Bronze load batch identifier
+#' @column bronze_load_ts Bronze load timestamp
+#'
+#' @notes
+#' Data is sourced from the CBRE Project Management platform.
+#'
+#' The Bronze layer preserves source-system values with minimal
+#' transformation and retains historical versions of project-role records
+#' when business attributes change.
+#'
+#' row_hash excludes source-system audit fields and is used to detect
+#' business-content changes across loads.
+#'
+#' Records marked as deleted in the source system are retained for
+#' historical tracking.
+#'
+#' This dataset provides the reference values used by project-role
+#' relationship tables elsewhere in the project management model.
+#'
+#' @owner David Rattray
+#' @last_reviewed 2026-12-03
+
 # For server logging
 # Begin timer
 task_start <- Sys.time()
@@ -11,9 +61,9 @@ SQL_SERVER <- if (ETL_STATUS == "PROD") {
 }
 DB_NAME <- "BuildingIntelligence"
 SCHEMA_NAME <- "InfBronze"
-TABLE_NAME <- "pjm_fact_project"
-CBRE_TABLE_NAME <- "pjm_fact_project_vw"
-PRIMARY_KEY <- "project_activity_skey"
+TABLE_NAME <- "pjm_dim_project_role"
+CBRE_TABLE_NAME <- "pjm_dim_project_role_vw"
+PRIMARY_KEY <- "project_role_skey"
 STATUS_VALUE <- NULL
 TARGET_TABLE <- DBI::Id(schema = SCHEMA_NAME, table = TABLE_NAME)
 TEMP_TABLE <- paste0("#", TABLE_NAME, "Temp")
@@ -90,11 +140,14 @@ if (raw_data$status == "no_data") {
 }
 
 EXCLUDED_FROM_HASH <- c(
-  "project_activity_skey",
+  "project_skey",
   "source_record_hash",
   "source_system_code",
   "source_client_name",
-  "edp_update_by"
+  "edp_delete_f",
+  "edp_update_by",
+  "edp_update_ts",
+  "edp_create_ts"
 )
 
 # dbRemoveTable(con, TARGET_TABLE)
@@ -103,50 +156,25 @@ if (!dbExistsTable(con, TARGET_TABLE)) {
     "CREATE TABLE
     {SCHEMA_NAME}.{TABLE_NAME}
     (
-    client_skey                              INT            NULL,
-    source_unique_id                         VARCHAR(50)    NULL,
-    source_system_code                       VARCHAR(25)    NULL,
-    edp_update_ts                            VARCHAR(30)    NULL,
-    edp_update_by                            VARCHAR(50)    NULL,
-    project_activity_skey                    INT            NOT NULL,
-    source_modified_ts                       VARCHAR(30)    NULL,
-    source_created_ts                        VARCHAR(30)    NULL,
-    record_type                              VARCHAR(25)    NULL,
-    balance_to_complete                      VARCHAR(50)    NULL,
-    awarded_amount                           VARCHAR(50)    NULL,
-    paid                                     VARCHAR(50)    NULL,
-    retained                                 VARCHAR(50)    NULL,
-    invoiced                                 VARCHAR(50)    NULL,
-    payables_remaining_total_value           VARCHAR(50)    NULL,
-    cost_projected_changes_total_value       VARCHAR(50)    NULL,
-    cost_pending_changes_total_value         VARCHAR(50)    NULL,
-    cost_pending_commitments_total_value     VARCHAR(50)    NULL,
-    cost_approved_total_value                VARCHAR(50)    NULL,
-    cost_approved_changes_total_value        VARCHAR(50)    NULL,
-    cost_original_total_value                VARCHAR(50)    NULL,
-    cost_estimated_total_value               VARCHAR(50)    NULL,
-    budget_approved_changes_total_value      VARCHAR(50)    NULL,
-    budget_approved_adjustment_total_value   VARCHAR(50)    NULL,
-    budget_approved_total_value              VARCHAR(50)    NULL,
-    budget_estimated_total_value             VARCHAR(50)    NULL,
-    project_skey                             INT            NULL,
-    budget_contract_approved_total_value     VARCHAR(50)    NULL,
-    paid_amount                              VARCHAR(50)    NULL,
-    retained_amount                          VARCHAR(50)    NULL,
-    invoiced_amount                          VARCHAR(50)    NULL,
-    source_record_hash                       CHAR(32)       NULL,
-    client_additional_dataset                VARCHAR(250)   NULL,
-    client_additional_attrib                 VARCHAR(250)   NULL,
-    edp_delete_f                             CHAR(1)        NULL,
-    budget_adjustments_total_value           VARCHAR(50)    NULL,
-    source_client_name                       VARCHAR(50)    NULL,
-    currency_translation_rate_skey           INT            NULL,
-    anticipated_final_cost                   VARCHAR(50)    NULL,
-    edp_create_ts                            VARCHAR(30)    NULL,
-    row_hash                                 CHAR(32)       NOT NULL,
-    bronze_batch_id                          BIGINT         NOT NULL,
-    bronze_load_ts                           DATETIME2(0)   NOT NULL,
-    CONSTRAINT PK_bronze_pjm_fact_project_activity PRIMARY KEY CLUSTERED (project_activity_skey, bronze_load_ts)
+    source_system_code        VARCHAR(20)   NULL,
+    source_unique_id          VARCHAR(50)   NULL,
+    project_role_skey         INT           NOT NULL,
+    source_client_name        VARCHAR(50)   NULL,
+    client_skey              INT           NULL,
+    edp_delete_f              VARCHAR(5)    NULL,
+    client_additional_attrib  VARCHAR(MAX)  NULL,
+    client_additional_dataset VARCHAR(MAX)  NULL,
+    source_record_hash        CHAR(32)      NULL,
+    project_role              VARCHAR(50)   NULL,
+    source_created_ts         VARCHAR(30)   NULL,
+    source_modified_ts        VARCHAR(30)   NULL,
+    edp_update_by             VARCHAR(20)   NULL,
+    edp_update_ts             VARCHAR(30)   NULL,
+    edp_create_ts             VARCHAR(30)   NULL,
+    row_hash                  CHAR(32)      NOT NULL,
+    bronze_batch_id           BIGINT        NOT NULL,
+    bronze_load_ts            DATETIME2(0)  NOT NULL,
+    CONSTRAINT PK_bronze_pjm_dim_project_role PRIMARY KEY CLUSTERED ({PRIMARY_KEY}, bronze_load_ts)
     );"
   )
   dbExecute(con, sql)

@@ -19,7 +19,7 @@
 #'   building identifier
 #' @filters Records are excluded if no current version exists in Bronze
 #'
-#' @consumers TODO
+#' @consumers InfGold.FacilityDetail, InfGold.SpaceAllocation
 #'
 #' @column BuildingId Building identifier
 #' @column PropertyId Associated property identifier
