@@ -11,7 +11,7 @@
 #' @schema InfGold
 #' @table SpaceAllocation
 #'
-#' @source InfSilver.ArchibusRmpct Current room occupancy assignments
+#' @source InfSilver.ArchibusRoomPct Current room occupancy assignments
 #' @source InfSilver.ArchibusRoom Current room inventory
 #' @source InfSilver.ArchibusBuilding Current building inventory
 #' @source InfSilver.ArchibusProperty Current property inventory
