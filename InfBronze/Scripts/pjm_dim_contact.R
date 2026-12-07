@@ -1,0 +1,362 @@
+#' @title pjm_dim_contact
+#'
+#' @description
+#' Retrieves contact dimension records from the CBRE Project Management
+#' platform and stores a historized copy in the Bronze layer. Records contain
+#' contact information, organizational affiliations, and source-system
+#' metadata used by downstream Silver and Gold transformations.
+#'
+#' @database BuildingIntelligence
+#' @schema InfBronze
+#' @table pjm_dim_contact
+#'
+#' @source CBRE Project Management dim_contact entity
+#'
+#' @load_type Incremental historized load
+#' @grain One row per contact record version
+#'
+#' @filters No source-side filters applied
+#'
+#' @consumers InfSilver.PjmDimContact
+#'
+#' @column contact_skey Contact surrogate key
+#' @column contact_id Source contact identifier
+#' @column first_name Contact first name
+#' @column last_name Contact last name
+#' @column company_name Contact company name
+#' @column email_id Contact email address
+#' @column job_title Contact job title
+#' @column client_skey Associated client surrogate key
+#' @column source_unique_id Source-system unique identifier
+#' @column source_record_hash Source-system supplied record hash
+#' @column edp_delete_f Source deletion indicator
+#' @column row_hash Copilot-generated business-content hash
+#' @column bronze_batch_id Bronze load batch identifier
+#' @column bronze_load_ts Bronze load timestamp
+#'
+#' @notes
+#' Data is sourced from the CBRE Project Management platform.
+#'
+#' The Bronze layer preserves source-system values with minimal
+#' transformation and retains historical versions of contact records when
+#' business attributes change.
+#'
+#' row_hash excludes source-system audit fields and is used to detect
+#' business-content changes across loads.
+#'
+#' Records marked as deleted in the source system are retained for
+#' historical tracking.
+#'
+#' This dataset provides contact reference information associated with
+#' project management activities, clients, and organizational structures.
+#'
+#' @owner David Rattray
+#' @last_reviewed 2026-12-03
+
+# For server logging
+# Begin timer
+task_start <- Sys.time()
+
+# Setup necessary variables
+ETL_STATUS <- "DEV"
+SQL_SERVER <- if (ETL_STATUS == "PROD") {
+  "dynamo.idir.bcgov\\CA_PRD"
+} else {
+  "windfarm.idir.bcgov\\CA_TST"
+}
+DB_NAME <- "BuildingIntelligence"
+SCHEMA_NAME <- "InfBronze"
+TABLE_NAME <- "pjm_dim_contact"
+CBRE_TABLE_NAME <- "pjm_dim_contact_vw"
+PRIMARY_KEY <- "contact_skey"
+STATUS_VALUE <- NULL
+TARGET_TABLE <- DBI::Id(schema = SCHEMA_NAME, table = TABLE_NAME)
+TEMP_TABLE <- paste0("#", TABLE_NAME, "Temp")
+API_NAME <- "CBRE"
+SCRIPT_NAME <- if (ETL_STATUS == "PROD") {
+  paste0("PROD-", TABLE_NAME)
+} else {
+  paste0("TEST-", TABLE_NAME)
+}
+BATCH_ID <- as.numeric(format(task_start, "%Y%m%d%H%M%S", tz = "UTC"))
+AUDIT_TABLE <- DBI::Id(schema = "ServerLogs", table = SCHEMA_NAME)
+
+# Connect to SQL database
+con <- dbConnect(
+  odbc(),
+  driver = "ODBC Driver 17 for SQL Server",
+  server = SQL_SERVER,
+  database = DB_NAME,
+  Trusted_Connection = "Yes"
+)
+
+raw_data <- call_cbre_api(
+  CBRE_TABLE_NAME,
+  start_time = etl_window$cbre_start_time,
+  end_time = etl_window$cbre_end_time
+)
+
+if (raw_data$status == "partial") {
+  # True API/network failure
+  error_msg <- paste0(
+    "API extraction failed for table '",
+    CBRE_TABLE_NAME,
+    "' ",
+    "(window ",
+    etl_window$start_time,
+    " to ",
+    etl_window$end_time,
+    "): ",
+    raw_data$error
+  )
+  log_daily_etl_run(
+    api_name = API_NAME,
+    script_name = SCRIPT_NAME,
+    table_name = TABLE_NAME,
+    duration = as.numeric(difftime(Sys.time(), task_start, units = "secs")),
+    status = "FAILURE",
+    message = error_msg
+  )
+  stop(error_msg)
+}
+
+if (raw_data$status == "no_data") {
+  # API succeeded, nothing to load
+  no_data_msg <- paste0(
+    "No data returned from API for window ",
+    etl_window$start_time,
+    " to ",
+    etl_window$end_time
+  )
+  cat(no_data_msg, "— nothing to load. Exiting gracefully.\n")
+  log_daily_etl_run(
+    api_name = API_NAME,
+    script_name = SCRIPT_NAME,
+    table_name = TABLE_NAME,
+    duration = as.numeric(difftime(Sys.time(), task_start, units = "secs")),
+    status = "NO_DATA",
+    message = no_data_msg
+  )
+  cond <- structure(
+    class = c("no_data_condition", "condition"),
+    list(message = no_data_msg)
+  )
+  stop(cond)
+}
+
+EXCLUDED_FROM_HASH <- c(
+  "contact_skey",
+  "source_record_hash",
+  "source_system_code",
+  "source_client_name",
+  "edp_delete_f",
+  "edp_update_by",
+  "edp_update_ts",
+  "edp_create_ts"
+)
+
+# dbRemoveTable(con, TARGET_TABLE)
+if (!dbExistsTable(con, TARGET_TABLE)) {
+  sql <- glue::glue(
+    "CREATE TABLE
+    {SCHEMA_NAME}.{TABLE_NAME}
+    (
+    contact_id                      VARCHAR(20)   NULL,
+    source_record_hash              CHAR(32)      NULL,
+    client_additional_dataset       VARCHAR(MAX)  NULL,
+    client_additional_attrib        VARCHAR(MAX)  NULL,
+    edp_delete_f                    VARCHAR(5)    NULL,
+    city_name                       VARCHAR(100)  NULL,
+    client_skey                     INT           NULL,
+    source_client_name              VARCHAR(25)   NULL,
+    source_unique_id                VARCHAR(20)   NULL,
+    source_system_code              VARCHAR(20)   NULL,
+    edp_update_ts                   VARCHAR(30)   NULL,
+    edp_update_by                   VARCHAR(20)   NULL,
+    comments                        VARCHAR(MAX)  NULL,
+    contact_type                    VARCHAR(100)  NULL,
+    user_defined_custom_field_3     VARCHAR(255)  NULL,
+    user_defined_custom_field_2     VARCHAR(255)  NULL,
+    user_defined_customer_field_1   VARCHAR(255)  NULL,
+    website                         VARCHAR(500)  NULL,
+    email_id                        VARCHAR(100)  NULL,
+    fax_number                      VARCHAR(50)   NULL,
+    alternate_phone_number          VARCHAR(50)   NULL,
+    home_phone_number               VARCHAR(50)   NULL,
+    work_phone_number               VARCHAR(50)   NULL,
+    country                         VARCHAR(10)   NULL,
+    postal_code                     VARCHAR(20)   NULL,
+    state                           VARCHAR(10)   NULL,
+    last_name                       VARCHAR(50)   NULL,
+    first_name                      VARCHAR(50)   NULL,
+    address_line_2                  VARCHAR(100)  NULL,
+    address_line_1                  VARCHAR(100)  NULL,
+    company_name_2                  VARCHAR(255)  NULL,
+    company_name                    VARCHAR(100)  NULL,
+    department_name                 VARCHAR(255)  NULL,
+    job_title                       VARCHAR(100)  NULL,
+    contact_skey                    INT           NOT NULL,
+    edp_create_ts                   VARCHAR(30)   NULL,
+    row_hash                        CHAR(32)      NOT NULL,
+    bronze_batch_id                 BIGINT        NOT NULL,
+    bronze_load_ts                  DATETIME2(0)  NOT NULL,
+    CONSTRAINT PK_bronze_pjm_dim_contact PRIMARY KEY CLUSTERED ({PRIMARY_KEY}, bronze_load_ts)
+    );"
+  )
+  dbExecute(con, sql)
+}
+
+# Initial Setup ####
+# data <- raw_data |>
+#   purrr::pluck("data")
+#
+# tracked_cols <- get_tracked_cols(data, EXCLUDED_FROM_HASH)
+#
+# hashed <- add_row_hash(data, PRIMARY_KEY, tracked_cols) |>
+#   mutate(
+#     bronze_load_ts = as.POSIXct(task_start, tz = "UTC"),
+#     bronze_batch_id = BATCH_ID
+#   )
+#
+# DBI::dbAppendTable(con, TARGET_TABLE, hashed)
+
+etl_error <- NULL
+
+# Hash and Classify Data ####
+tryCatch(
+  {
+    data <- raw_data |>
+      purrr::pluck("data")
+
+    tracked_cols <- get_tracked_cols(data, EXCLUDED_FROM_HASH)
+
+    hashed <- data |>
+      add_row_hash(PRIMARY_KEY, tracked_cols) |>
+      mutate(
+        bronze_load_ts = as.POSIXct(task_start, tz = "UTC"),
+        bronze_batch_id = BATCH_ID
+      )
+
+    classified_data <- classify_incoming(
+      hashed,
+      con,
+      SCHEMA_NAME,
+      TABLE_NAME,
+      PRIMARY_KEY
+    )
+  },
+  error = function(e) {
+    log_etl_error(
+      api_name = API_NAME,
+      script_name = SCRIPT_NAME,
+      table_name = TABLE_NAME,
+      step = "hash_classify",
+      condition = e
+    )
+    etl_error <<- e
+  }
+)
+
+# Check for Existing Data not in current API pull ####
+if (is.null(etl_error)) {
+  tryCatch(
+    {
+      missing <- find_missing_from_pull(
+        hashed,
+        con,
+        SCHEMA_NAME,
+        TABLE_NAME,
+        PRIMARY_KEY,
+        status_col = STATUS_VALUE,
+        task_start,
+        BATCH_ID
+      )
+    },
+    error = function(e) {
+      log_etl_error(
+        api_name = API_NAME,
+        script_name = SCRIPT_NAME,
+        table_name = TABLE_NAME,
+        step = "find_missing",
+        condition = e
+      )
+      etl_error <<- e
+    }
+  )
+}
+
+
+if (is.null(etl_error)) {
+  tryCatch(
+    {
+      log_row <- apply_hash_gate(
+        con,
+        classified_data,
+        TARGET_TABLE,
+        API_NAME,
+        CBRE_TABLE_NAME,
+        BATCH_ID,
+        task_start
+      )
+
+      audit_row <- log_row |>
+        mutate(
+          Missing = nrow(missing),
+          Duration = round(
+            (interval(task_start, Sys.time()) / dseconds()),
+            digits = 2
+          )
+        )
+
+      DBI::dbAppendTable(con, AUDIT_TABLE, audit_row)
+
+      cat(
+        "ETL complete — Audit Row Written:",
+        audit_row$New,
+        " new, ",
+        audit_row$Changed,
+        " changed, and ",
+        audit_row$Unchanged,
+        " unchanged.",
+        "\n"
+      )
+    },
+    error = function(e) {
+      log_etl_error(
+        api_name = API_NAME,
+        script_name = SCRIPT_NAME,
+        table_name = TABLE_NAME,
+        step = "apply_hash_gate",
+        condition = e
+      )
+      etl_error <<- e
+    }
+  )
+}
+
+task_end <- Sys.time()
+task_duration <- interval(task_start, task_end) / dseconds()
+
+
+if (is.null(etl_error)) {
+  log_daily_etl_run(
+    api_name = API_NAME,
+    script_name = SCRIPT_NAME,
+    table_name = TABLE_NAME,
+    duration = task_duration,
+    status = "SUCCESS",
+    n_inserted = audit_row$New,
+    n_updated = audit_row$Changed,
+    n_deleted = nrow(missing),
+    message = "ETL completed successfully"
+  )
+} else {
+  log_daily_etl_run(
+    api_name = API_NAME,
+    script_name = SCRIPT_NAME,
+    table_name = TABLE_NAME,
+    status = "FAILURE",
+    message = substr(etl_error$message, 1, 500)
+  )
+  stop(etl_error)
+}
