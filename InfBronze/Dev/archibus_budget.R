@@ -1,0 +1,272 @@
+# connect to graph api
+appId <- "267fc93d-3fa0-4942-88f9-02f4f7fee693"
+tenantId <- "6fdb5200-3d0d-4a8a-b036-d3685e359adc"
+mailbox <- "RPD.SpBooking@gov.bc.ca"
+credential <- keyring::key_get(service = "GraphAPI", username = appId)
+
+# current_date <- Sys.Date()
+current_date <- as.POSIXct("2026-12-02", tz = "UTC")
+
+token <- AzureAuth::get_azure_token(
+  resource = "https://graph.microsoft.com",
+  tenant = tenantId,
+  app = appId,
+  password = credential,
+  auth_type = "client_credentials",
+  use_cache = FALSE
+)
+
+access_token <- token$credentials$access_token
+
+# Build the request
+resp <- request("https://graph.microsoft.com/v1.0") |>
+  req_url_path_append("users", mailbox, "mailFolders", "inbox", "messages") |>
+  req_url_query(
+    `$top` = 30, # number of messages to return # chose 30 because 25 doesn't handle Martine's occasional Jira carnage
+    `$orderby` = "receivedDateTime desc", # most recent first
+    `$select` = "subject,from,receivedDateTime,bodyPreview,isRead"
+  ) |>
+  req_auth_bearer_token(access_token) |>
+  req_perform()
+
+emails <- resp_body_json(resp)
+
+emails_df <- purrr::map_dfr(
+  emails$value,
+  ~ tibble(
+    id = .x$id,
+    subject = .x$subject,
+    received_datetime = as.POSIXct(.x$receivedDateTime, tz = "UTC"),
+    from_email = .x$from$emailAddress$address
+  )
+)
+
+target_id <- emails_df |>
+  filter(received_datetime == current_date) |>
+  filter(stringr::str_detect(subject, "budget")) |>
+  pull(id)
+
+# get attachment
+resp_att <- request("https://graph.microsoft.com/v1.0") |>
+  req_url_path_append(
+    "users",
+    mailbox,
+    "messages",
+    target_id,
+    "attachments"
+  ) |>
+  req_auth_bearer_token(access_token) |>
+  req_perform()
+
+attachments <- resp_body_json(resp_att)$value
+
+att <- attachments[[1]]
+
+raw_bytes <- base64decode(att$contentBytes)
+
+email_data <- readr::read_csv(I(rawToChar(raw_bytes)), show_col_types = FALSE)
+
+data <- email_data |>
+  rename_with(~ gsub("\\.", "_", .))
+
+# For server logging
+# Begin timer
+task_start <- Sys.time()
+
+# Setup necessary variables
+ETL_STATUS <- "DEV"
+SQL_SERVER <- if (ETL_STATUS == "PROD") {
+  "dynamo.idir.bcgov\\CA_PRD"
+} else {
+  "windfarm.idir.bcgov\\CA_TST"
+}
+DB_NAME <- "BuildingIntelligence"
+SCHEMA_NAME <- "InfBronze"
+TABLE_NAME <- "archibus_budget"
+CBRE_TABLE_NAME <- "archibus_budget"
+PRIMARY_KEY <- c("budget_budget_id_key")
+TARGET_TABLE <- DBI::Id(schema = SCHEMA_NAME, table = TABLE_NAME)
+TEMP_TABLE <- paste0("#", TABLE_NAME, "Temp")
+API_NAME <- "CBRE"
+SCRIPT_NAME <- if (ETL_STATUS == "PROD") {
+  paste0("PROD-", TABLE_NAME)
+} else {
+  paste0("TEST-", TABLE_NAME)
+}
+BATCH_ID <- as.numeric(format(task_start, "%Y%m%d%H%M%S", tz = "UTC"))
+AUDIT_TABLE <- DBI::Id(schema = "ServerLogs", table = SCHEMA_NAME)
+
+# Connect to SQL database
+con <- dbConnect(
+  odbc(),
+  driver = "ODBC Driver 17 for SQL Server",
+  server = SQL_SERVER,
+  database = DB_NAME,
+  Trusted_Connection = "Yes"
+)
+
+
+EXCLUDED_FROM_HASH <- c(
+  "budget_budget_id_key" # natural key itself — not a "value" to hash
+)
+
+# dbRemoveTable(con, TARGET_TABLE)
+if (!dbExistsTable(con, TARGET_TABLE)) {
+  sql <- glue::glue(
+    "CREATE TABLE
+    {SCHEMA_NAME}.{TABLE_NAME}
+    (
+      budget_date_end       DATETIME2     NULL,
+      budget_date_start     DATETIME2     NULL,
+      budget_status         VARCHAR(10)   NULL,
+      budget_budget_id      VARCHAR(20)   NULL,
+      budget_description    VARCHAR(100)  NULL,
+      budget_budget_id_key  VARCHAR(20)   NOT NULL,
+      row_hash              CHAR(32)      NOT NULL,
+      bronze_batch_id       BIGINT        NOT NULL,
+      bronze_load_ts        DATETIME2(0)  NOT NULL,
+      CONSTRAINT PK_bronze_budget PRIMARY KEY CLUSTERED ({paste(PRIMARY_KEY, collapse = ', ')}, bronze_load_ts)
+    );"
+  )
+
+  dbExecute(con, sql)
+}
+
+etl_error <- NULL
+
+# Hash and Classify Data ####
+tryCatch(
+  {
+    tracked_cols <- get_tracked_cols(data, EXCLUDED_FROM_HASH)
+
+    hashed <- data |>
+      add_row_hash(PRIMARY_KEY, tracked_cols) |>
+      mutate(
+        bronze_load_ts = as.POSIXct(task_start, tz = "UTC"),
+        bronze_batch_id = BATCH_ID
+      )
+
+    classified_data <- classify_incoming(
+      hashed,
+      con,
+      SCHEMA_NAME,
+      TABLE_NAME,
+      PRIMARY_KEY
+    )
+  },
+  error = function(e) {
+    log_etl_error(
+      api_name = API_NAME,
+      script_name = SCRIPT_NAME,
+      table_name = TABLE_NAME,
+      step = "hash_classify",
+      condition = e
+    )
+    etl_error <<- e
+  }
+)
+
+# Check Missing Data ####
+# Values in the database that don't exist in current API load
+if (is.null(etl_error)) {
+  tryCatch(
+    {
+      missing <- find_missing_from_pull(
+        hashed,
+        con,
+        SCHEMA_NAME,
+        TABLE_NAME,
+        PRIMARY_KEY,
+        status_col = NULL,
+        task_start,
+        BATCH_ID
+      )
+    },
+    error = function(e) {
+      log_etl_error(
+        api_name = API_NAME,
+        script_name = SCRIPT_NAME,
+        table_name = TABLE_NAME,
+        step = "find_missing",
+        condition = e
+      )
+      etl_error <<- e
+    }
+  )
+}
+
+
+if (is.null(etl_error)) {
+  tryCatch(
+    {
+      log_row <- apply_hash_gate(
+        con,
+        classified_data,
+        TARGET_TABLE,
+        API_NAME,
+        CBRE_TABLE_NAME,
+        BATCH_ID,
+        task_start
+      )
+
+      audit_row <- log_row |>
+        mutate(
+          Missing = nrow(missing),
+          Duration = round(
+            (interval(task_start, Sys.time()) / dseconds()),
+            digits = 2
+          )
+        )
+
+      DBI::dbAppendTable(con, AUDIT_TABLE, audit_row)
+
+      cat(
+        "ETL complete — Audit Row Written:",
+        audit_row$New,
+        " new, ",
+        audit_row$Changed,
+        " changed, and ",
+        audit_row$Unchanged,
+        " unchanged.",
+        "\n"
+      )
+    },
+    error = function(e) {
+      log_etl_error(
+        api_name = API_NAME,
+        script_name = SCRIPT_NAME,
+        table_name = TABLE_NAME,
+        step = "apply_hash_gate",
+        condition = e
+      )
+      etl_error <<- e
+    }
+  )
+}
+
+task_end <- Sys.time()
+task_duration <- interval(task_start, task_end) / dseconds()
+
+
+if (is.null(etl_error)) {
+  log_daily_etl_run(
+    api_name = API_NAME,
+    script_name = SCRIPT_NAME,
+    table_name = TABLE_NAME,
+    duration = task_duration,
+    status = "SUCCESS",
+    n_inserted = audit_row$New,
+    n_updated = audit_row$Changed,
+    n_deleted = nrow(missing),
+    message = "ETL completed successfully"
+  )
+} else {
+  log_daily_etl_run(
+    api_name = API_NAME,
+    script_name = SCRIPT_NAME,
+    table_name = TABLE_NAME,
+    status = "FAILURE",
+    message = substr(etl_error$message, 1, 500)
+  )
+  stop(etl_error)
+}
