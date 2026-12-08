@@ -81,7 +81,7 @@
 task_start <- Sys.time()
 
 # Setup necessary variables
-ETL_STATUS <- "DEV"
+ETL_STATUS <- "TEST"
 SQL_SERVER <- if (ETL_STATUS == "PROD") {
   "dynamo.idir.bcgov\\CA_PRD"
 } else {
@@ -103,6 +103,7 @@ SCRIPT_NAME <- if (ETL_STATUS == "PROD") {
 }
 BATCH_ID <- as.numeric(format(task_start, "%Y%m%d%H%M%S", tz = "UTC"))
 AUDIT_TABLE <- DBI::Id(schema = "ServerLogs", table = SCHEMA_NAME)
+CHECK_MISSING <- FALSE
 
 # Connect to SQL database
 con <- dbConnect(
@@ -269,32 +270,33 @@ tryCatch(
 
 # Check for Existing Data not in current API pull ####
 if (is.null(etl_error)) {
-  tryCatch(
-    {
-      missing <- find_missing_from_pull(
-        hashed,
-        con,
-        SCHEMA_NAME,
-        TABLE_NAME,
-        PRIMARY_KEY,
-        status_col = STATUS_VALUE,
-        task_start,
-        BATCH_ID
-      )
-    },
-    error = function(e) {
-      log_etl_error(
-        api_name = API_NAME,
-        script_name = SCRIPT_NAME,
-        table_name = TABLE_NAME,
-        step = "find_missing",
-        condition = e
-      )
-      etl_error <<- e
-    }
-  )
+  if (CHECK_MISSING) {
+    tryCatch(
+      {
+        missing <- find_missing_from_pull(
+          hashed,
+          con,
+          SCHEMA_NAME,
+          TABLE_NAME,
+          PRIMARY_KEY,
+          status_col = STATUS_VALUE,
+          task_start,
+          BATCH_ID
+        )
+      },
+      error = function(e) {
+        log_etl_error(
+          api_name = API_NAME,
+          script_name = SCRIPT_NAME,
+          table_name = TABLE_NAME,
+          step = "find_missing",
+          condition = e
+        )
+        etl_error <<- e
+      }
+    )
+  }
 }
-
 
 if (is.null(etl_error)) {
   tryCatch(
@@ -306,7 +308,8 @@ if (is.null(etl_error)) {
         API_NAME,
         CBRE_TABLE_NAME,
         BATCH_ID,
-        task_start
+        task_start,
+        ETL_STATUS
       )
 
       audit_row <- log_row |>

@@ -11,6 +11,7 @@
 #'   ID scheme)
 #' @param start_time Start time of the run; converted to UTC and stored as
 #'   `load_ts` in the audit log
+#' @param etl_status Is the script in Test or Prod mode.
 #' @return A one-row tibble of New / Changed / Unchanged counts plus
 #'   `load_ts`, `batch_id`, `source_system` and `source_table`, for logging
 #'   via `log_daily_etl_run()`
@@ -22,7 +23,8 @@ apply_hash_gate <- function(
   source_system,
   source_table_name,
   batch_id,
-  start_time
+  start_time,
+  etl_status
 ) {
   # --- Bronze: only NEW / CHANGED rows get a full new version written
   to_write <- classified |>
@@ -49,6 +51,9 @@ apply_hash_gate <- function(
       source_system = source_system,
       source_table = source_table_name,
       .before = everything()
+    ) |>
+    mutate(
+      etl_status = etl_status
     )
 
   return(

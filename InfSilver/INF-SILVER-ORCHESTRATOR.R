@@ -40,7 +40,7 @@ if (warned) {
   Sys.setenv(TZ = "Etc/GMT+7")
   log_etl_warning(
     api_name = "CBRE",
-    script_name = "INF-SILVER-Orchestrator",
+    script_name = "INF-SILVER-ORCHESTRATOR",
     table_name = "NA",
     step = "Timezone Check",
     message = msg

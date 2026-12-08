@@ -53,7 +53,7 @@
 task_start <- Sys.time()
 
 # Setup necessary variables
-ETL_STATUS <- "DEV"
+ETL_STATUS <- "TEST"
 SQL_SERVER <- if (ETL_STATUS == "PROD") {
   "dynamo.idir.bcgov\\CA_PRD"
 } else {
@@ -180,20 +180,6 @@ if (!dbExistsTable(con, TARGET_TABLE)) {
   dbExecute(con, sql)
 }
 
-# Initial Setup ####
-# data <- raw_data |>
-#   purrr::pluck("data")
-#
-# tracked_cols <- get_tracked_cols(data, EXCLUDED_FROM_HASH)
-#
-# hashed <- add_row_hash(data, PRIMARY_KEY, tracked_cols) |>
-#   mutate(
-#     bronze_load_ts = as.POSIXct(task_start, tz = "UTC"),
-#     bronze_batch_id = BATCH_ID
-#   )
-#
-# DBI::dbAppendTable(con, TARGET_TABLE, hashed)
-
 etl_error <- NULL
 
 # Hash and Classify Data ####
@@ -243,7 +229,8 @@ if (is.null(etl_error)) {
         PRIMARY_KEY,
         status_col = STATUS_VALUE,
         task_start,
-        BATCH_ID
+        BATCH_ID,
+        ETL_STATUS
       )
     },
     error = function(e) {

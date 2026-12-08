@@ -1,4 +1,4 @@
-CBRE_TABLE_NAME <- "pjm_dim_project_activity_vw"
+CBRE_TABLE_NAME <- "kahua_cashflow"
 
 # Query API
 chunk_1 <- call_cbre_api(
@@ -46,3 +46,7 @@ raw_data <- rbind(
   chunk_5$data,
   chunk_6$data
 )
+
+raw_data <- chunk_6$data
+
+colnames(raw_data)
