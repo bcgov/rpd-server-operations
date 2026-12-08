@@ -44,12 +44,78 @@ query <- dbSendQuery(
 InfBronze_logs <- dbFetch(query, n = -1)
 dbClearResult(query)
 
-query <- dbSendQuery(con, "SELECT * FROM ServerLogs.InfSilver")
-InfSilver_logs <- dbFetch(query, n = -1)
-dbClearResult(query)
-
 query <- dbSendQuery(con, "SELECT * FROM ServerLogs.Tombstones")
 InfTombstones_logs <- dbFetch(query, n = -1)
 dbClearResult(query)
 
 # dbExecute(con, "DELETE FROM ServerLogs.Tombstones WHERE tombstone_id >= 351")
+
+# dbExecute(con, "ALTER TABLE ServerLogs.InfBronze ADD [date] AS CAST(load_ts AS DATE);")
+# dbExecute(con, "ALTER TABLE ServerLogs.InfBronze ADD source_script VARCHAR(200) NULL;")
+# dbExecute(con, "ALTER TABLE ServerLogs.InfBronze DROP COLUMN source_script;")
+# dbExecute(con, "ALTER TABLE ServerLogs.InfBronze ADD etl_status VARCHAR(50) NULL;")
+
+query <- dbSendQuery(
+  con,
+  "SELECT * FROM InfBronze.pjm_dim_project"
+)
+check_logs <- dbFetch(query, n = -1)
+dbClearResult(query)
+
+test <- check_logs |>
+  group_by(project_skey) |>
+  mutate(count = n()) |>
+  filter(count > 1)
+
+EXCLUDED_FROM_HASH <- c(
+  "project_skey",
+  "source_record_hash",
+  "source_system_code",
+  "source_client_name",
+  "edp_delete_f",
+  "edp_update_by",
+  "edp_update_ts",
+  "edp_create_ts"
+)
+
+# Additional ETL metadata to exclude
+EXCLUDED <- c(
+  EXCLUDED_FROM_HASH,
+  "row_hash",
+  "bronze_batch_id",
+  "bronze_load_ts"
+)
+
+comparison <- test_one |>
+  select(-any_of(EXCLUDED)) |>
+  mutate(across(everything(), as.character)) |>
+  mutate(record = paste0("Record_", row_number())) |>
+  pivot_longer(
+    cols = -record,
+    names_to = "column",
+    values_to = "value"
+  ) |>
+  group_by(column) |>
+  filter(n_distinct(value, na.rm = FALSE) > 1) |>
+  ungroup() |>
+  pivot_wider(
+    names_from = record,
+    values_from = value
+  )
+
+View(comparison)
+
+query <- dbSendQuery(
+  con,
+  "SELECT * FROM InfBronze.archibus_cost_tran_recur"
+)
+check_logs <- dbFetch(query, n = -1)
+dbClearResult(query)
+
+test <- check_logs |>
+  group_by(cost_tran_recur_cost_tran_recur_id_key) |>
+  mutate(count = n()) |>
+  filter(count > 1)
+
+test_one <- check_logs |>
+  filter(cost_tran_recur_cost_tran_recur_id_key == "88960")
