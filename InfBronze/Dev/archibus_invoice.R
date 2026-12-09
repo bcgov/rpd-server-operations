@@ -4,8 +4,10 @@ tenantId <- "6fdb5200-3d0d-4a8a-b036-d3685e359adc"
 mailbox <- "RPD.SpBooking@gov.bc.ca"
 credential <- keyring::key_get(service = "GraphAPI", username = appId)
 
-# current_date <- Sys.Date()
-current_date <- as.POSIXct("2026-12-02", tz = "UTC")
+current_date <- as.POSIXct(Sys.Date(), tz = "UTC")
+
+# Set proxy environment variable
+Sys.setenv(HTTPS_PROXY = "142.34.229.249:8080")
 
 token <- AzureAuth::get_azure_token(
   resource = "https://graph.microsoft.com",
@@ -22,7 +24,7 @@ access_token <- token$credentials$access_token
 resp <- request("https://graph.microsoft.com/v1.0") |>
   req_url_path_append("users", mailbox, "mailFolders", "inbox", "messages") |>
   req_url_query(
-    `$top` = 25, # number of messages to return
+    `$top` = 30, # number of messages to return
     `$orderby` = "receivedDateTime desc", # most recent first
     `$select` = "subject,from,receivedDateTime,bodyPreview,isRead"
   ) |>
@@ -74,7 +76,7 @@ data <- email_data |>
 task_start <- Sys.time()
 
 # Setup necessary variables
-ETL_STATUS <- "DEV"
+ETL_STATUS <- "TEST"
 SQL_SERVER <- if (ETL_STATUS == "PROD") {
   "dynamo.idir.bcgov\\CA_PRD"
 } else {
@@ -225,7 +227,8 @@ if (is.null(etl_error)) {
         API_NAME,
         CBRE_TABLE_NAME,
         BATCH_ID,
-        task_start
+        task_start,
+        ETL_STATUS
       )
 
       audit_row <- log_row |>
@@ -289,6 +292,9 @@ if (is.null(etl_error)) {
   )
   stop(etl_error)
 }
+
+# Unset proxy environment variable
+Sys.unsetenv("HTTPS_PROXY")
 
 # rename(
 #   invoice_invoice_id_key = invoice.invoice_id.key,
