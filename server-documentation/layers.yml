@@ -36,6 +36,13 @@ layers:
       - ArchibusProperty
       - ArchibusRoom
       - ArchibusRoomPct
+      - DimContact
+      - DimProject
+      - DimProjectActivity
+      - DimProjectRole
+      - FactProject
+      - FactProjectActivity
+      - FactProjectRole
 
   - name: InfBronze
     title: Bronze layer

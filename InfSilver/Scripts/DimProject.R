@@ -1,65 +1,9 @@
-#' @title PJM Project Activity Dimension
-#'
-#' @description
-#' Loads the current project activity dimension dataset from
-#' InfBronze.pjm_dim_project_activity into the Silver layer. The script
-#' selects the latest version of each project activity record, applies
-#' business-friendly naming and data-type conversions, and publishes a
-#' current-state project activity reference dataset for reporting and
-#' analytical consumption.
-#'
-#' @database BuildingIntelligence
-#' @schema InfSilver
-#' @table DimProjectActivity
-#'
-#' @source InfBronze.pjm_dim_project_activity
-#'
-#' @load_type Full refresh from latest Bronze records
-#' @grain One row per project activity
-#'
-#' @filters Only the most recent Bronze record version is retained for each
-#'   project activity identifier
-#' @filters Records are excluded if no current version exists in Bronze
-#'
-#' @consumers TODO
-#'
-#' @column ProjectActivitySkey Project activity surrogate key
-#' @column WorkbreakdownId Work breakdown structure identifier
-#' @column Code Activity code
-#' @column CodeParent Parent activity code
-#' @column CodeType Activity code classification
-#' @column ActivityDescription Activity description
-#' @column BronzeBatchId Source Bronze batch identifier
-#' @column BronzeLoadTs Timestamp of the Bronze record version selected
-#'
-#' @notes
-#' Data is sourced from InfBronze.pjm_dim_project_activity.
-#'
-#' This table represents the current-state project activity reference
-#' hierarchy used to classify and organize project financial and operational
-#' activity records.
-#'
-#' Technical source-system attribute names are transformed into
-#' business-oriented field names and published in a reporting-friendly
-#' structure.
-#'
-#' Historical project activity versions are retained in the Bronze layer.
-#' Only the most recent version of each project activity record is published
-#' to Silver.
-#'
-#' The dataset provides activity codes, parent-child relationships, and work
-#' breakdown structure identifiers used by downstream project reporting,
-#' budgeting, forecasting, and cost analysis processes.
-#'
-#' @owner David Rattray
-#' @last_reviewed 2026-12-04
-
 # For server logging
 # Begin timer
 task_start <- Sys.time()
 
 # Setup necessary variables
-ETL_STATUS <- "DEV"
+ETL_STATUS <- "TEST"
 SQL_SERVER <- if (ETL_STATUS == "PROD") {
   "dynamo.idir.bcgov\\CA_PRD"
 } else {
@@ -67,11 +11,11 @@ SQL_SERVER <- if (ETL_STATUS == "PROD") {
 }
 DB_NAME <- "BuildingIntelligence"
 SCHEMA_NAME <- "InfSilver"
-TABLE_NAME <- "DimProjectActivity"
+TABLE_NAME <- "DimProject"
 SOURCE_SCHEMA <- "InfBronze"
-SOURCE_TABLE <- "pjm_dim_project_activity"
-SOURCE_PRIMARY_KEY <- c("project_activity_skey")
-TARGET_PRIMARY_KEY <- c("ProjectActivitySkey")
+SOURCE_TABLE <- "pjm_dim_project"
+SOURCE_PRIMARY_KEY <- c("project_skey")
+TARGET_PRIMARY_KEY <- c("ProjectSkey")
 TARGET_TABLE <- DBI::Id(schema = SCHEMA_NAME, table = TABLE_NAME)
 TEMP_TABLE <- paste0("#", TABLE_NAME, "Temp")
 API_NAME <- "CBRE"
@@ -94,7 +38,7 @@ con <- dbConnect(
 )
 
 # Query Datasets ####
-# query <- dbSendQuery(con, "SELECT * FROM InfBronze.pjm_dim_project_activity")
+# query <- dbSendQuery(con, "SELECT * FROM InfBronze.pjm_dim_project")
 # bronze_data <- dbFetch(query, n = -1)
 # dbClearResult(query)
 pk_cols <- paste(SOURCE_PRIMARY_KEY, collapse = ", ")
@@ -106,11 +50,7 @@ query <- dbSendQuery(
     FROM (
       SELECT
       {pk_cols},
-      workbreakdown_id,
-      code,
-      activity_desc,
-      code_parent,
-      code_type,
+
       row_hash,
       bronze_batch_id,
       bronze_load_ts,
@@ -130,12 +70,60 @@ data <- bronze_data |>
   select(-c(rn)) |>
   # mutate(across(everything(), trimws)) |> # I haven't noticed any need to trim whitespace but maybe need at some point
   mutate(
-    ProjectActivitySkey = as.character(project_activity_skey),
-    WorkbreakdownId = as.character(workbreakdown_id),
-    Code = code,
-    CodeParent = code_parent,
-    CodeType = code_type,
-    ActivityDescription = activity_desc,
+    ProjectSkey = as.character(project_skey),
+
+    # SETUP COLUMN NAMES
+    csf_ytdworkcomplete,
+    csf_wsiregion,
+    csf_workcomplete,
+    csf_totalforecastfinalcost,
+    csf_servicetype,
+    csf_proposeduseagreement,
+    csf_projecttype,
+    csf_projectsubtype,
+    csf_programtype,
+    csf_previouslyreportedcurrentfyytdvowcompleted,
+    csf_pmosource,
+    csf_pjmfeepercentage,
+    csf_ministryparentorg,
+    csf_leaseid,
+    csf_id,
+    csf_fundingtype,
+    csf_estimatetype,
+    csf_createddatetime,
+    csf_complexity,
+    csf_clientrecoverable,
+    csf_chargeaction,
+    csf_branchchildorg,
+    csf_aresnumber,
+    csf_agreementnumber,
+    risks_assumptions_constraints,
+    client_project_status,
+    risk_status,
+    schedule_health,
+    budget_health,
+    overall_project_health,
+    client_industry,
+    client_project_number,
+    project_comment,
+    project_type,
+    scope_desc,
+    project_name,
+    project_objective,
+    standard_project_type,
+    risk_comments,
+    schedule_comments,
+    budget_comments,
+    csf_scopehealthcomments,
+    csf_projectadministrationnotes,
+    csf_scopehealth,
+    csf_clientbillingstatus,
+    csf_fyclosed,
+    csf_capitalplanningreference,
+    csf_psrapplicable,
+    csf_erprojectcategory,
+    csf_parentprojectnumber,
+    csf_gl2,
     BronzeBatchId = as.numeric(bronze_batch_id),
     BronzeLoadTs = as.POSIXct(bronze_load_ts, tz = "UTC"),
     .keep = "none",

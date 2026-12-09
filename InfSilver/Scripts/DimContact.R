@@ -3,7 +3,7 @@
 task_start <- Sys.time()
 
 # Setup necessary variables
-ETL_STATUS <- "DEV"
+ETL_STATUS <- "TEST"
 SQL_SERVER <- if (ETL_STATUS == "PROD") {
   "dynamo.idir.bcgov\\CA_PRD"
 } else {
@@ -11,11 +11,11 @@ SQL_SERVER <- if (ETL_STATUS == "PROD") {
 }
 DB_NAME <- "BuildingIntelligence"
 SCHEMA_NAME <- "InfSilver"
-TABLE_NAME <- "DimProject"
+TABLE_NAME <- "DimContact"
 SOURCE_SCHEMA <- "InfBronze"
-SOURCE_TABLE <- "pjm_dim_project"
-SOURCE_PRIMARY_KEY <- c("project_skey")
-TARGET_PRIMARY_KEY <- c("ProjectSkey")
+SOURCE_TABLE <- "pjm_dim_contact"
+SOURCE_PRIMARY_KEY <- c("contact_skey")
+TARGET_PRIMARY_KEY <- c("ContactSkey")
 TARGET_TABLE <- DBI::Id(schema = SCHEMA_NAME, table = TABLE_NAME)
 TEMP_TABLE <- paste0("#", TABLE_NAME, "Temp")
 API_NAME <- "CBRE"
@@ -38,9 +38,6 @@ con <- dbConnect(
 )
 
 # Query Datasets ####
-# query <- dbSendQuery(con, "SELECT * FROM InfBronze.pjm_dim_project")
-# bronze_data <- dbFetch(query, n = -1)
-# dbClearResult(query)
 pk_cols <- paste(SOURCE_PRIMARY_KEY, collapse = ", ")
 query <- dbSendQuery(
   con,
@@ -50,7 +47,12 @@ query <- dbSendQuery(
     FROM (
       SELECT
       {pk_cols},
-
+      contact_id,
+      email_id,
+      first_name,
+      last_name,
+      company_name,
+      job_title,
       row_hash,
       bronze_batch_id,
       bronze_load_ts,
@@ -70,60 +72,13 @@ data <- bronze_data |>
   select(-c(rn)) |>
   # mutate(across(everything(), trimws)) |> # I haven't noticed any need to trim whitespace but maybe need at some point
   mutate(
-    ProjectSkey = as.character(project_skey),
-
-    # SETUP COLUMN NAMES
-    csf_ytdworkcomplete,
-    csf_wsiregion,
-    csf_workcomplete,
-    csf_totalforecastfinalcost,
-    csf_servicetype,
-    csf_proposeduseagreement,
-    csf_projecttype,
-    csf_projectsubtype,
-    csf_programtype,
-    csf_previouslyreportedcurrentfyytdvowcompleted,
-    csf_pmosource,
-    csf_pjmfeepercentage,
-    csf_ministryparentorg,
-    csf_leaseid,
-    csf_id,
-    csf_fundingtype,
-    csf_estimatetype,
-    csf_createddatetime,
-    csf_complexity,
-    csf_clientrecoverable,
-    csf_chargeaction,
-    csf_branchchildorg,
-    csf_aresnumber,
-    csf_agreementnumber,
-    risks_assumptions_constraints,
-    client_project_status,
-    risk_status,
-    schedule_health,
-    budget_health,
-    overall_project_health,
-    client_industry,
-    client_project_number,
-    project_comment,
-    project_type,
-    scope_desc,
-    project_name,
-    project_objective,
-    standard_project_type,
-    risk_comments,
-    schedule_comments,
-    budget_comments,
-    csf_scopehealthcomments,
-    csf_projectadministrationnotes,
-    csf_scopehealth,
-    csf_clientbillingstatus,
-    csf_fyclosed,
-    csf_capitalplanningreference,
-    csf_psrapplicable,
-    csf_erprojectcategory,
-    csf_parentprojectnumber,
-    csf_gl2,
+    ContactSkey = as.character(contact_skey),
+    ContactId = as.character(contact_id),
+    EmailId = as.character(email_id),
+    FirstName = as.character(first_name),
+    LastName = as.character(last_name),
+    CompanyName = as.character(company_name),
+    JobTitle = as.character(job_title),
     BronzeBatchId = as.numeric(bronze_batch_id),
     BronzeLoadTs = as.POSIXct(bronze_load_ts, tz = "UTC"),
     .keep = "none",
@@ -136,17 +91,16 @@ if (!dbExistsTable(con, TARGET_TABLE)) {
     "CREATE TABLE
     {SCHEMA_NAME}.{TABLE_NAME}
     (
-      ProjectActivitySkey       VARCHAR(20)    NOT NULL,
-      WorkbreakdownId           VARCHAR(20)    NULL,
-      Code                      VARCHAR(20)    NULL,
-      CodeParent                VARCHAR(10)    NULL,
-      CodeType                  VARCHAR(20)    NULL,
-      ActivityDescription       VARCHAR(200)   NULL,
+      ContactSkey               VARCHAR(15)    NOT NULL,
+      ContactId                 VARCHAR(15)    NULL,
+      EmailId                   VARCHAR(100)   NULL,
+      FirstName                 VARCHAR(50)    NULL,
+      LastName                  VARCHAR(50)    NULL,
+      CompanyName               VARCHAR(100)   NULL,
+      JobTitle                  VARCHAR(150)   NULL,
       BronzeBatchId             BIGINT         NOT NULL,
       BronzeLoadTs              DATETIME2(0)   NOT NULL,
-
-      CONSTRAINT PK_silver_fact_project_activity
-        PRIMARY KEY CLUSTERED ({paste(TARGET_PRIMARY_KEY, collapse = ', ')})
+      CONSTRAINT PK_silver_dim_contact PRIMARY KEY CLUSTERED ({paste(TARGET_PRIMARY_KEY, collapse = ', ')})
     );"
   )
 
