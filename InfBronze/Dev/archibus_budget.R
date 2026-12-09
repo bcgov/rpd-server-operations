@@ -1,3 +1,40 @@
+# For server logging
+# Begin timer
+task_start <- Sys.time()
+
+# Setup necessary variables
+ETL_STATUS <- "TEST"
+SQL_SERVER <- if (ETL_STATUS == "PROD") {
+  "dynamo.idir.bcgov\\CA_PRD"
+} else {
+  "windfarm.idir.bcgov\\CA_TST"
+}
+DB_NAME <- "BuildingIntelligence"
+SCHEMA_NAME <- "InfBronze"
+TABLE_NAME <- "archibus_budget"
+CBRE_TABLE_NAME <- "archibus_budget"
+PRIMARY_KEY <- c("budget_budget_id_key")
+EMAIL_FILTER <- "budget"
+TARGET_TABLE <- DBI::Id(schema = SCHEMA_NAME, table = TABLE_NAME)
+TEMP_TABLE <- paste0("#", TABLE_NAME, "Temp")
+API_NAME <- "CBRE"
+SCRIPT_NAME <- if (ETL_STATUS == "PROD") {
+  paste0("PROD-", TABLE_NAME)
+} else {
+  paste0("TEST-", TABLE_NAME)
+}
+BATCH_ID <- as.numeric(format(task_start, "%Y%m%d%H%M%S", tz = "UTC"))
+AUDIT_TABLE <- DBI::Id(schema = "ServerLogs", table = SCHEMA_NAME)
+
+# Connect to SQL database
+con <- dbConnect(
+  odbc(),
+  driver = "ODBC Driver 17 for SQL Server",
+  server = SQL_SERVER,
+  database = DB_NAME,
+  Trusted_Connection = "Yes"
+)
+
 # connect to graph api
 appId <- "267fc93d-3fa0-4942-88f9-02f4f7fee693"
 tenantId <- "6fdb5200-3d0d-4a8a-b036-d3685e359adc"
@@ -45,7 +82,7 @@ emails_df <- purrr::map_dfr(
 
 target_id <- emails_df |>
   filter(received_datetime == current_date) |>
-  filter(stringr::str_detect(subject, "budget")) |>
+  filter(stringr::str_detect(subject, EMAIL_FILTER)) |>
   pull(id)
 
 # get attachment
@@ -70,43 +107,6 @@ email_data <- readr::read_csv(I(rawToChar(raw_bytes)), show_col_types = FALSE)
 
 data <- email_data |>
   rename_with(~ gsub("\\.", "_", .))
-
-# For server logging
-# Begin timer
-task_start <- Sys.time()
-
-# Setup necessary variables
-ETL_STATUS <- "TEST"
-SQL_SERVER <- if (ETL_STATUS == "PROD") {
-  "dynamo.idir.bcgov\\CA_PRD"
-} else {
-  "windfarm.idir.bcgov\\CA_TST"
-}
-DB_NAME <- "BuildingIntelligence"
-SCHEMA_NAME <- "InfBronze"
-TABLE_NAME <- "archibus_budget"
-CBRE_TABLE_NAME <- "archibus_budget"
-PRIMARY_KEY <- c("budget_budget_id_key")
-TARGET_TABLE <- DBI::Id(schema = SCHEMA_NAME, table = TABLE_NAME)
-TEMP_TABLE <- paste0("#", TABLE_NAME, "Temp")
-API_NAME <- "CBRE"
-SCRIPT_NAME <- if (ETL_STATUS == "PROD") {
-  paste0("PROD-", TABLE_NAME)
-} else {
-  paste0("TEST-", TABLE_NAME)
-}
-BATCH_ID <- as.numeric(format(task_start, "%Y%m%d%H%M%S", tz = "UTC"))
-AUDIT_TABLE <- DBI::Id(schema = "ServerLogs", table = SCHEMA_NAME)
-
-# Connect to SQL database
-con <- dbConnect(
-  odbc(),
-  driver = "ODBC Driver 17 for SQL Server",
-  server = SQL_SERVER,
-  database = DB_NAME,
-  Trusted_Connection = "Yes"
-)
-
 
 EXCLUDED_FROM_HASH <- c(
   "budget_budget_id_key" # natural key itself — not a "value" to hash
