@@ -51,6 +51,7 @@ ORCHESTRATOR_NAME <- "INF-BRONZE-ORCHESTRATOR"
 
 etl_window <- get_etl_window()
 
+
 scripts <- c(
   "InfBronze/Scripts/archibus_bl.R",
   "InfBronze/Scripts/archibus_budget_asset_ar.R",
@@ -77,6 +78,15 @@ scripts <- c(
   "InfBronze/Scripts/pjm_fact_project_role.R",
   "InfBronze/Scripts/pjm_fact_project.R"
 )
+
+# For scripts that grab from emails on a certain day of the week
+if (weekdays(Sys.Date()) == "Wednesday"){
+  scripts <- c(
+    scripts,
+    "InfBronze/Scripts/archibus_budget.R",
+    "InfBronze/Scripts/archibus_invoice.R",
+    "InfBronze/Scripts/archibus_reorg_to.R")
+}
 
 # -- Per-script result tracking --
 results <- vector("list", length(scripts))

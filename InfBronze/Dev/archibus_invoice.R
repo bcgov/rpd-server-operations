@@ -1,11 +1,50 @@
+# For server logging
+# Begin timer
+task_start <- Sys.time()
+
+# Setup necessary variables
+ETL_STATUS <- "TEST"
+SQL_SERVER <- if (ETL_STATUS == "PROD") {
+  "dynamo.idir.bcgov\\CA_PRD"
+} else {
+  "windfarm.idir.bcgov\\CA_TST"
+}
+DB_NAME <- "BuildingIntelligence"
+SCHEMA_NAME <- "InfBronze"
+TABLE_NAME <- "archibus_invoice"
+CBRE_TABLE_NAME <- "archibus_invoice"
+PRIMARY_KEY <- c("invoice_invoice_id_key")
+EMAIL_FILTER <- "invoice"
+TARGET_TABLE <- DBI::Id(schema = SCHEMA_NAME, table = TABLE_NAME)
+TEMP_TABLE <- paste0("#", TABLE_NAME, "Temp")
+API_NAME <- "CBRE"
+SCRIPT_NAME <- if (ETL_STATUS == "PROD") {
+  paste0("PROD-", TABLE_NAME)
+} else {
+  paste0("TEST-", TABLE_NAME)
+}
+BATCH_ID <- as.numeric(format(task_start, "%Y%m%d%H%M%S", tz = "UTC"))
+AUDIT_TABLE <- DBI::Id(schema = "ServerLogs", table = SCHEMA_NAME)
+
+# Connect to SQL database
+con <- dbConnect(
+  odbc(),
+  driver = "ODBC Driver 17 for SQL Server",
+  server = SQL_SERVER,
+  database = DB_NAME,
+  Trusted_Connection = "Yes"
+)
+
 # connect to graph api
 appId <- "267fc93d-3fa0-4942-88f9-02f4f7fee693"
 tenantId <- "6fdb5200-3d0d-4a8a-b036-d3685e359adc"
 mailbox <- "RPD.SpBooking@gov.bc.ca"
 credential <- keyring::key_get(service = "GraphAPI", username = appId)
 
-# current_date <- Sys.Date()
-current_date <- as.POSIXct("2026-12-02", tz = "UTC")
+current_date <- as.POSIXct(Sys.Date(), tz = "UTC")
+
+# Set proxy environment variable
+Sys.setenv(HTTPS_PROXY = "142.34.229.249:8080")
 
 token <- AzureAuth::get_azure_token(
   resource = "https://graph.microsoft.com",
@@ -22,7 +61,7 @@ access_token <- token$credentials$access_token
 resp <- request("https://graph.microsoft.com/v1.0") |>
   req_url_path_append("users", mailbox, "mailFolders", "inbox", "messages") |>
   req_url_query(
-    `$top` = 25, # number of messages to return
+    `$top` = 30, # number of messages to return
     `$orderby` = "receivedDateTime desc", # most recent first
     `$select` = "subject,from,receivedDateTime,bodyPreview,isRead"
   ) |>
@@ -43,7 +82,7 @@ emails_df <- purrr::map_dfr(
 
 target_id <- emails_df |>
   filter(received_datetime == current_date) |>
-  filter(stringr::str_detect(subject, "invoice")) |>
+  filter(stringr::str_detect(subject, EMAIL_FILTER)) |>
   pull(id)
 
 # get attachment
@@ -68,43 +107,6 @@ email_data <- readr::read_csv(I(rawToChar(raw_bytes)), show_col_types = FALSE)
 
 data <- email_data |>
   rename_with(~ gsub("\\.", "_", .))
-
-# For server logging
-# Begin timer
-task_start <- Sys.time()
-
-# Setup necessary variables
-ETL_STATUS <- "DEV"
-SQL_SERVER <- if (ETL_STATUS == "PROD") {
-  "dynamo.idir.bcgov\\CA_PRD"
-} else {
-  "windfarm.idir.bcgov\\CA_TST"
-}
-DB_NAME <- "BuildingIntelligence"
-SCHEMA_NAME <- "InfBronze"
-TABLE_NAME <- "archibus_invoice"
-CBRE_TABLE_NAME <- "archibus_invoice"
-PRIMARY_KEY <- c("invoice_invoice_id_key")
-TARGET_TABLE <- DBI::Id(schema = SCHEMA_NAME, table = TABLE_NAME)
-TEMP_TABLE <- paste0("#", TABLE_NAME, "Temp")
-API_NAME <- "CBRE"
-SCRIPT_NAME <- if (ETL_STATUS == "PROD") {
-  paste0("PROD-", TABLE_NAME)
-} else {
-  paste0("TEST-", TABLE_NAME)
-}
-BATCH_ID <- as.numeric(format(task_start, "%Y%m%d%H%M%S", tz = "UTC"))
-AUDIT_TABLE <- DBI::Id(schema = "ServerLogs", table = SCHEMA_NAME)
-
-# Connect to SQL database
-con <- dbConnect(
-  odbc(),
-  driver = "ODBC Driver 17 for SQL Server",
-  server = SQL_SERVER,
-  database = DB_NAME,
-  Trusted_Connection = "Yes"
-)
-
 
 EXCLUDED_FROM_HASH <- c(
   "invoice_invoice_id_key" # natural key itself — not a "value" to hash
@@ -214,7 +216,7 @@ if (is.null(etl_error)) {
   )
 }
 
-
+# Audit and load data ####
 if (is.null(etl_error)) {
   tryCatch(
     {
@@ -225,7 +227,8 @@ if (is.null(etl_error)) {
         API_NAME,
         CBRE_TABLE_NAME,
         BATCH_ID,
-        task_start
+        task_start,
+        ETL_STATUS
       )
 
       audit_row <- log_row |>
@@ -289,6 +292,9 @@ if (is.null(etl_error)) {
   )
   stop(etl_error)
 }
+
+# Unset proxy environment variable
+Sys.unsetenv("HTTPS_PROXY")
 
 # rename(
 #   invoice_invoice_id_key = invoice.invoice_id.key,
