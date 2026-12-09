@@ -37,7 +37,7 @@ max_results = 100
 if (dry_run) {
   start_time <- "2026-10-26 00:00"
 } else {
-  start_time <- "2026-10-26 00:00"##etl_window$jira_start_time
+  start_time <- etl_window$jira_start_time
 }
 
 # Issues Loop ####
