@@ -1,0 +1,19 @@
+# Generated documentation
+/server-documentation/generated/
+
+# Document folders
+/input/
+/output/
+/logs/
+
+# Adhoc
+/adhoc/
+
+# Git metadata
+/.git/
+
+# VS stuff
+/.vs/
+
+# R proj
+/.Rproj.user/
