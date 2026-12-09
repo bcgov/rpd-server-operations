@@ -257,8 +257,7 @@ if (is.null(etl_error)) {
           PRIMARY_KEY,
           status_col = STATUS_VALUE,
           task_start,
-          BATCH_ID,
-          ETL_STATUS
+          BATCH_ID
         )
       },
       error = function(e) {
@@ -285,7 +284,8 @@ if (is.null(etl_error)) {
         API_NAME,
         CBRE_TABLE_NAME,
         BATCH_ID,
-        task_start
+        task_start,
+        ETL_STATUS
       )
 
       audit_row <- log_row |>
