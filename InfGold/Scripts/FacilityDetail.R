@@ -102,6 +102,12 @@ if (is.null(etl_error)) {
 
 # Connect to SQL database ####
 if (is.null(etl_error)) {
+  log_etl_process(
+    script_name = SCRIPT_NAME,
+    step = "Database_Connection",
+    status = "START"
+  )
+
   tryCatch(
     {
       con <- dbConnect(
@@ -133,10 +139,24 @@ if (is.null(etl_error)) {
   )
 }
 
+if (is.null(etl_error)) {
+  log_etl_process(
+    script_name = SCRIPT_NAME,
+    step = "Database_Connection",
+    status = "COMPLETE"
+  )
+}
+
 # Query SQL Datasets ####
 if (is.null(etl_error)) {
   tryCatch(
     {
+      log_etl_process(
+        script_name = SCRIPT_NAME,
+        step = "Query_Datasets",
+        status = "START"
+      )
+
       query <- dbSendQuery(con, "SELECT * FROM InfSilver.ArchibusBuilding")
       BuildingData <- dbFetch(query, n = -1)
       dbClearResult(query)
@@ -171,6 +191,14 @@ if (is.null(etl_error)) {
       )
       etl_error <<- e
     }
+  )
+}
+
+if (is.null(etl_error)) {
+  log_etl_process(
+    script_name = SCRIPT_NAME,
+    step = "Query_Datasets",
+    status = "COMPLETE"
   )
 }
 
@@ -272,6 +300,13 @@ if (is.null(etl_error)) {
 if (is.null(etl_error)) {
   tryCatch(
     {
+      log_etl_process(
+        script_name = SCRIPT_NAME,
+        step = "BC_Geocoder",
+        status = "START",
+        message = paste("Processing", nrow(AddressList), "addresses")
+      )
+
       API_KEY <- keyring::key_get(service = "BCGEOCODER_API")
 
       query_url = 'https://geocoder.api.gov.bc.ca/addresses.geojson?addressString='
@@ -299,6 +334,17 @@ if (is.null(etl_error)) {
           1
         ]]$properties$precisionPoints
         AddressList$score[ii] <- resp$features[[1]]$properties$score
+
+        if (ii %% 100 == 0) {
+          log_etl_process(
+            script_name = SCRIPT_NAME,
+            step = "BC_Geocoder",
+            status = "PROGRESS",
+            message = paste(
+              "Processed", ii, "of", nrow(AddressList), "addresses"
+            )
+          )
+        }
       }
     },
     error = function(e) {
@@ -311,6 +357,15 @@ if (is.null(etl_error)) {
       )
       etl_error <<- e
     }
+  )
+}
+
+if (is.null(etl_error)) {
+  log_etl_process(
+    script_name = SCRIPT_NAME,
+    step = "BC_Geocoder",
+    status = "COMPLETE",
+    message = paste("Processed", nrow(AddressList), "addresses")
   )
 }
 
@@ -413,7 +468,7 @@ if (is.null(etl_error)) {
 }
 
 # dbRemoveTable(con, Id(schema = SCHEMA_NAME, table = TABLE_NAME))
-if (!dbExistsTable(con, TARGET_TABLE)) {
+if (is.null(etl_error) && !dbExistsTable(con, TARGET_TABLE)) {
   sql <- paste0(
     " CREATE TABLE ",
     SCHEMA_NAME,
@@ -457,9 +512,20 @@ if (!dbExistsTable(con, TARGET_TABLE)) {
 # Control database transaction to ensure all steps done together or not at all
 
 if (is.null(etl_error)) {
-  dbBegin(con)
+
+  transaction_started <- FALSE
+
   tryCatch(
     {
+      log_etl_process(
+        script_name = SCRIPT_NAME,
+        step = "Database_Transaction",
+        status = "START"
+      )
+
+      dbBegin(con)
+      transaction_started <- TRUE
+
       if (dbExistsTable(con, TEMP_TABLE)) {
         dbRemoveTable(con, TEMP_TABLE)
       }
@@ -469,7 +535,7 @@ if (is.null(etl_error)) {
         con,
         paste0(
           "
-    CREATE TABLE  ",
+      CREATE TABLE  ",
           SCHEMA_NAME,
           ".",
           TEMP_TABLE,
@@ -501,7 +567,7 @@ if (is.null(etl_error)) {
           Latitude                DECIMAL(9,6)    NULL,
           Longitude               DECIMAL(9,6)    NULL
           );
-  "
+        "
         )
       )
 
@@ -567,6 +633,14 @@ if (is.null(etl_error)) {
 
       # Complete the transaction
       dbCommit(con)
+      transaction_started <- FALSE
+
+      log_etl_process(
+        script_name = SCRIPT_NAME,
+        step = "Database_Transaction",
+        status = "COMPLETE"
+      )
+
       #     n_deleted <<- n_deleted
       n_inserted <<- n_inserted
       cat("ETL complete — inserted:", n_inserted, "\n")
@@ -574,14 +648,49 @@ if (is.null(etl_error)) {
       # rollback transaction on fail, completion of error handling
     },
     error = function(e) {
-      dbRollback(con)
       etl_error <<- e
+
+      log_etl_error(
+        api_name = API_NAME,
+        script_name = SCRIPT_NAME,
+        table_name = TABLE_NAME,
+        step = "database_transaction",
+        condition = e
+      )
+
+      if (transaction_started) {
+        log_etl_process(
+          script_name = SCRIPT_NAME,
+          step = "Database_Rollback",
+          status = "START"
+        )
+        tryCatch(
+          dbRollback(con),
+          error = function(rollback_error) {
+            log_etl_error(
+              api_name = API_NAME,
+              script_name = SCRIPT_NAME,
+              table_name = TABLE_NAME,
+              step = "database_rollback",
+              condition = rollback_error
+            )
+          }
+        )
+      }
     }
   )
 }
 
 task_end <- Sys.time()
 task_duration <- interval(task_start, task_end) / dseconds()
+
+if (exists("con", inherits = FALSE) && DBI::dbIsValid(con)) {
+  DBI::dbDisconnect(con)
+}
+
+if (exists("dynamo", inherits = FALSE) && DBI::dbIsValid(dynamo)) {
+  DBI::dbDisconnect(dynamo)
+}
 
 if (is.null(etl_error)) {
   log_daily_etl_run(

@@ -244,7 +244,6 @@ email_html <- glue(
 )
 
 # 7. Send via Graph API ####
-
 appId <- "267fc93d-3fa0-4942-88f9-02f4f7fee693"
 tenantId <- "6fdb5200-3d0d-4a8a-b036-d3685e359adc"
 mailbox <- "RPD.SpBooking@gov.bc.ca"
@@ -257,6 +256,12 @@ to_recipients <- lapply(recipient, \(addr) {
 # Set proxy environment variable
 Sys.setenv(HTTPS_PROXY = "142.34.229.249:8080")
 
+log_etl_process(
+  script_name = "ETL-Daily-Digest",
+  step = "Graph_Authentication",
+  status = "START"
+)
+
 token <- get_azure_token(
   resource = "https://graph.microsoft.com",
   tenant = tenantId,
@@ -264,6 +269,12 @@ token <- get_azure_token(
   password = credential,
   auth_type = "client_credentials",
   use_cache = FALSE
+)
+
+log_etl_process(
+  script_name = "ETL-Daily-Digest",
+  step = "Graph_Authentication",
+  status = "COMPLETE"
 )
 
 access_token <- token$credentials$access_token
