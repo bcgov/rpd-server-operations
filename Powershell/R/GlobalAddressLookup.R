@@ -23,49 +23,134 @@ library(odbc, quietly = TRUE, warn.conflicts = FALSE)
 library(DBI, quietly = TRUE, warn.conflicts = FALSE)
 
 # Setup necessary variables
-ETL_STATUS <- "DEV"
-SQL_SERVER <- if (ETL_STATUS == "PROD") {
-  "dynamo.idir.bcgov\\CA_PRD"
-} else {
-  "windfarm.idir.bcgov\\CA_TST"
+if (is.null(etl_error)) {
+  tryCatch(
+    {
+      ETL_STATUS <- "DEV"
+      SQL_SERVER <- if (ETL_STATUS == "PROD") {
+        "dynamo.idir.bcgov\\CA_PRD"
+      } else {
+        "windfarm.idir.bcgov\\CA_TST"
+      }
+      DB_NAME <- "BuildingIntelligence"
+      SCHEMA_NAME <- "RealProperty"
+      TABLE_NAME <- "GlobalAddressLookup"
+      TEMP_TABLE <- paste0("#", TABLE_NAME, "Temp")
+      TARGET_TABLE <- DBI::Id(schema = SCHEMA_NAME, table = TABLE_NAME)
+      SCRIPT_NAME <- "GlobalAddressLookup"
+      API_NAME <- "LDAPS"
+    },
+    error = function(e) {
+      log_etl_error(
+        api_name = API_NAME,
+        script_name = SCRIPT_NAME,
+        table_name = TABLE_NAME,
+        step = "setup_variables",
+        condition = e
+      )
+      etl_error <<- e
+    }
+  )
 }
-DB_NAME <- "BuildingIntelligence"
-SCHEMA_NAME <- "RealProperty"
-TABLE_NAME <- "GlobalAddressLookup"
-TEMP_TABLE <- paste0("#", TABLE_NAME, "Temp")
-TARGET_TABLE <- DBI::Id(schema = SCHEMA_NAME, table = TABLE_NAME)
-SCRIPT_NAME <- "GlobalAddressLookup"
-API_NAME <- "LDAPS"
 
 # Load today's data
-ldaps <- read.csv(here::here("input/Powershell/gal_users.csv"))
+if (is.null(etl_error)) {
+  tryCatch(
+    {
+      ldaps <- read.csv(here::here("input/Powershell/gal_users.csv"))
+    },
+    error = function(e) {
+      log_etl_error(
+        api_name = API_NAME,
+        script_name = SCRIPT_NAME,
+        table_name = TABLE_NAME,
+        step = "data_load",
+        condition = e
+      )
+      etl_error <<- e
+    }
+  )
+}
 
 # Connect to SQL database
-con <- dbConnect(
-  odbc(),
-  driver = "ODBC Driver 17 for SQL Server",
-  server = SQL_SERVER,
-  database = DB_NAME,
-  Trusted_Connection = "Yes"
-)
-
-output <- ldaps |>
-  filter(employeeid != "") |>
-  filter(bcgovhrcompany == "GOV")
-
-AddressList <- output |>
-  select(linkAddress = streetaddress, linkCity = l, postalcode) |>
-  distinct() |>
-  mutate(
-    geo_name = "",
-    score = "",
-    precision = ""
+if (is.null(etl_error)) {
+  log_etl_process(
+    script_name = SCRIPT_NAME,
+    step = "Database_Connection",
+    status = "START"
   )
+
+  tryCatch(
+    {
+      con <- dbConnect(
+        odbc(),
+        driver = "ODBC Driver 17 for SQL Server",
+        server = SQL_SERVER,
+        database = DB_NAME,
+        Trusted_Connection = "Yes"
+      )
+    },
+    error = function(e) {
+      log_etl_error(
+        api_name = API_NAME,
+        script_name = SCRIPT_NAME,
+        table_name = TABLE_NAME,
+        step = "database_connection",
+        condition = e
+      )
+      etl_error <<- e
+    }
+  )
+}
+
+if (is.null(etl_error)) {
+  log_etl_process(
+    script_name = SCRIPT_NAME,
+    step = "Database_Connection",
+    status = "COMPLETE"
+  )
+}
+
+if (is.null(etl_error)) {
+  tryCatch(
+    {
+      output <- ldaps |>
+        filter(employeeid != "") |>
+        filter(bcgovhrcompany == "GOV")
+
+      AddressList <- output |>
+        select(linkAddress = streetaddress, linkCity = l, postalcode) |>
+        distinct() |>
+        mutate(
+          geo_name = "",
+          score = "",
+          precision = ""
+        )
+    },
+    error = function(e) {
+      log_etl_error(
+        api_name = API_NAME,
+        script_name = SCRIPT_NAME,
+        table_name = TABLE_NAME,
+        step = "data_wrangling",
+        condition = e
+      )
+      etl_error <<- e
+    }
+  )
+}
 
 # Query BC Address Geocoder ####
 if (is.null(etl_error)) {
   tryCatch(
     {
+      log_etl_process(
+        script_name = SCRIPT_NAME,
+        step = "BC_Geocoder",
+        status = "START",
+        message = paste("Processing", nrow(AddressList), "addresses")
+      )
+
       api_key <- keyring::key_get(
         service = "BCGEOCODER_API",
         keyring = NULL
@@ -167,6 +252,17 @@ if (is.null(etl_error)) {
           1
         ]]$properties$precisionPoints
         AddressList$score[ii] <- resp$features[[1]]$properties$score
+
+        if (ii %% 100 == 0) {
+          log_etl_process(
+            script_name = SCRIPT_NAME,
+            step = "BC_Geocoder",
+            status = "PROGRESS",
+            message = paste(
+              "Processed", ii, "of", nrow(AddressList), "addresses"
+            )
+          )
+        }
       }
     },
     error = function(e) {
@@ -183,9 +279,17 @@ if (is.null(etl_error)) {
           )
         )
       )
-
       etl_error <<- e
     }
+  )
+}
+
+if (is.null(etl_error)) {
+  log_etl_process(
+    script_name = SCRIPT_NAME,
+    step = "BC_Geocoder",
+    status = "COMPLETE",
+    message = paste("Processed", nrow(AddressList), "addresses")
   )
 }
 
@@ -288,7 +392,7 @@ if (is.null(etl_error)) {
 }
 
 # dbRemoveTable(con, Id(schema = SCHEMA_NAME, table = TABLE_NAME))
-if (!dbExistsTable(con, TARGET_TABLE)) {
+if (is.null(etl_error) && !dbExistsTable(con, TARGET_TABLE)) {
   sql <- paste0(
     " CREATE TABLE ",
     SCHEMA_NAME,
@@ -333,13 +437,22 @@ if (!dbExistsTable(con, TARGET_TABLE)) {
 }
 
 # Database Transaction ####
-
 # Control database transaction to ensure all steps done together or not at all
 if (is.null(etl_error)) {
-  dbBegin(con)
+
+  transaction_started <- FALSE
 
   tryCatch(
     {
+      log_etl_process(
+        script_name = SCRIPT_NAME,
+        step = "Database_Transaction",
+        status = "START"
+      )
+
+      dbBegin(con)
+      transaction_started <- TRUE
+
       if (dbExistsTable(con, TEMP_TABLE)) {
         dbRemoveTable(con, TEMP_TABLE)
       }
@@ -455,21 +568,60 @@ if (is.null(etl_error)) {
 
       # Complete the transaction
       dbCommit(con)
+      transaction_started <- FALSE
+
+      log_etl_process(
+        script_name = SCRIPT_NAME,
+        step = "Database_Transaction",
+        status = "COMPLETE"
+      )
+
       #     n_deleted <<- n_deleted
       n_inserted <<- n_inserted
+      cat("ETL complete — inserted:", n_inserted, "\n")
       #     n_updated <<- n_updated
       #     # Rollback transaction on failure
     },
     error = function(e) {
-      dbRollback(con)
       etl_error <<- e
-      # stop(e)
+
+      log_etl_error(
+        api_name = API_NAME,
+        script_name = SCRIPT_NAME,
+        table_name = TABLE_NAME,
+        step = "database_transaction",
+        condition = e
+      )
+
+      if (transaction_started) {
+        log_etl_process(
+          script_name = SCRIPT_NAME,
+          step = "Database_Rollback",
+          status = "START"
+        )
+        tryCatch(
+          dbRollback(con),
+          error = function(rollback_error) {
+            log_etl_error(
+              api_name = API_NAME,
+              script_name = SCRIPT_NAME,
+              table_name = TABLE_NAME,
+              step = "database_rollback",
+              condition = rollback_error
+            )
+          }
+        )
+      }
     }
   )
 }
 
 task_end <- Sys.time()
 task_duration <- interval(task_start, task_end) / dseconds()
+
+if (exists("con", inherits = FALSE) && DBI::dbIsValid(con)) {
+  DBI::dbDisconnect(con)
+}
 
 if (is.null(etl_error)) {
   log_daily_etl_run(
