@@ -327,16 +327,16 @@ calc_response_metrics <- function(
     arrange(IssueKey, EventTime, Seq) |>
     group_by(IssueKey) |>
     mutate(
-      GapHrs = as.numeric(difftime(lead(EventTime), EventTime, units = "hours"))
+      GapDays = as.numeric(difftime(lead(EventTime), EventTime, units = "days"))
     ) |>
     ungroup() |>
-    filter(!is.na(GapHrs))
+    filter(!is.na(GapDays))
 
   waits <- events |>
     group_by(IssueKey) |>
     summarise(
-      WaitingOnTeam_Hrs = sum(GapHrs[Side == "External"]),
-      WaitingOnExternal_Hrs = sum(GapHrs[Side == "Team"]),
+      WaitingOnTeam_Days = sum(GapDays[Side == "External"]),
+      WaitingOnExternal_Days = sum(GapDays[Side == "Team"]),
       .groups = "drop"
     )
 
@@ -346,14 +346,14 @@ calc_response_metrics <- function(
     left_join(waits, by = "IssueKey") |>
     transmute(
       IssueKey,
-      FirstRespTeam_Hrs = as.numeric(
-        difftime(FirstTeamResp, IssueCreated, units = "hours")
+      FirstRespTeam_Days = as.numeric(
+        difftime(FirstTeamResp, IssueCreated, units = "days")
       ),
-      FirstRespExternal_Hrs = as.numeric(
-        difftime(FirstExternalResp, IssueCreated, units = "hours")
+      FirstRespExternal_Days = as.numeric(
+        difftime(FirstExternalResp, IssueCreated, units = "days")
       ),
-      WaitingOnTeam_Hrs,
-      WaitingOnExternal_Hrs
+      WaitingOnTeam_Days,
+      WaitingOnExternal_Days
     )
 }
 
@@ -397,7 +397,7 @@ Issues <- Issues |>
   mutate(
     across(c(Created, Updated, Resolved, StatusCategoryChanged), parse_jira_dt),
     Duedate = as.Date(Duedate, format = "%Y-%m-%d"),
-    TimeToCompletion = as.numeric(difftime(Resolved, Created, units = "hours")),
+    TimeToCompletion = as.numeric(difftime(Resolved, Created, units = "days")),
     RefreshDate = Sys.time()
   ) |>
   select(
@@ -441,10 +441,10 @@ Issues <- Issues |>
   ) |>
   mutate(across(
     c(
-      FirstRespTeam_Hrs,
-      FirstRespExternal_Hrs,
-      WaitingOnTeam_Hrs,
-      WaitingOnExternal_Hrs
+      FirstRespTeam_Days,
+      FirstRespExternal_Days,
+      WaitingOnTeam_Days,
+      WaitingOnExternal_Days
     ),
     \(x) round(x, 2)## Remove scientific notation
   ))
@@ -510,10 +510,10 @@ col_defs <- "
   Labels                 NVARCHAR(1000)  NULL,
   Summary                NVARCHAR(1000)  NULL,
   TimeToCompletion       DECIMAL(18,7)   NULL,
-  FirstRespTeam_Hrs      DECIMAL(18,7)   NULL,
-  FirstRespExternal_Hrs  DECIMAL(18,7)   NULL,
-  WaitingOnTeam_Hrs      DECIMAL(18,7)   NULL,
-  WaitingOnExternal_Hrs  DECIMAL(18,7)   NULL
+  FirstRespTeam_Days      DECIMAL(18,7)   NULL,
+  FirstRespExternal_Days  DECIMAL(18,7)   NULL,
+  WaitingOnTeam_Days      DECIMAL(18,7)   NULL,
+  WaitingOnExternal_Days  DECIMAL(18,7)   NULL
 "
 
 if (!dbExistsTable(con, target_table)) {
