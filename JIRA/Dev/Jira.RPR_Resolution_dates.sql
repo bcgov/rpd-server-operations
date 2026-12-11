@@ -1,0 +1,49 @@
+UPDATE JIRA.RPR 
+SET Resolved = CASE
+	WHEN IssueKey = 'RPR-3' THEN '2026-01-06'
+	WHEN IssueKey = 'RPR-4' THEN '2026-01-06'
+	WHEN IssueKey = 'RPR-5' THEN '2026-01-06'
+	WHEN IssueKey = 'RPR-6' THEN '2026-01-06'
+	WHEN IssueKey = 'RPR-7' THEN '2026-01-06'
+	WHEN IssueKey = 'RPR-8' THEN '2026-06-03'
+	WHEN IssueKey = 'RPR-9' THEN '2026-06-03'
+	WHEN IssueKey = 'RPR-10' THEN '2026-06-03'
+	WHEN IssueKey = 'RPR-11' THEN '2026-06-03'
+	WHEN IssueKey = 'RPR-12' THEN '2026-06-03'
+	WHEN IssueKey = 'RPR-13' THEN '2026-06-03'
+	WHEN IssueKey = 'RPR-14' THEN '2025-08-21'
+	WHEN IssueKey = 'RPR-15' THEN '2026-01-08'
+	WHEN IssueKey = 'RPR-16' THEN '2026-01-06'
+	WHEN IssueKey = 'RPR-17' THEN '2026-01-30'
+	WHEN IssueKey = 'RPR-18' THEN '2026-02-12'
+	WHEN IssueKey = 'RPR-19' THEN '2026-02-25'
+	WHEN IssueKey = 'RPR-22' THEN '2026-03-30'
+	WHEN IssueKey = 'RPR-23' THEN '2026-04-09'
+	WHEN IssueKey = 'RPR-24' THEN '2026-04-14'
+	WHEN IssueKey = 'RPR-25' THEN '2026-04-24'
+	WHEN IssueKey = 'RPR-26' THEN '2026-05-11'
+END
+WHERE IssueKey IN (
+	'RPR-3',
+	'RPR-4',
+	'RPR-5',
+	'RPR-6',
+	'RPR-7',
+	'RPR-8',
+	'RPR-9',
+	'RPR-10',
+	'RPR-11',
+	'RPR-12',
+	'RPR-13',
+	'RPR-14',
+	'RPR-15',
+	'RPR-16',
+	'RPR-17',
+	'RPR-18',
+	'RPR-19',
+	'RPR-22',
+	'RPR-23',
+	'RPR-24',
+	'RPR-25',
+	'RPR-26'
+);
