@@ -88,6 +88,7 @@ query_url <- paste0(base_url, "search/jql")
 
 scripts <- c(
   "JIRA/Scripts/JIRA-CSR.R",
+  "JIRA/Scripts/JIRA-EMS.R",
   "JIRA/Scripts/JIRA-GPOPR.R",
   "JIRA/Scripts/JIRA-IMS.R",
   "JIRA/Scripts/JIRA-PAR.R",
