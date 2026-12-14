@@ -84,7 +84,7 @@ SQL_SERVER <- if (ETL_STATUS == "PROD") {
 }
 DB_NAME <- "BuildingIntelligence"
 SCHEMA_NAME <- "InfSilver"
-TABLE_NAME <- "FactProjectActivity"
+TABLE_NAME <- "PjmFactProjectActivity"
 SOURCE_SCHEMA <- "InfBronze"
 SOURCE_TABLE <- "pjm_fact_project_activity"
 SOURCE_PRIMARY_KEY <- c("project_activity_skey")

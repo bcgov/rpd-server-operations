@@ -11,7 +11,7 @@ SQL_SERVER <- if (ETL_STATUS == "PROD") {
 }
 DB_NAME <- "BuildingIntelligence"
 SCHEMA_NAME <- "InfSilver"
-TABLE_NAME <- "DimProjectRole"
+TABLE_NAME <- "PjmDimProjectRole"
 SOURCE_SCHEMA <- "InfBronze"
 SOURCE_TABLE <- "pjm_dim_project_role"
 SOURCE_PRIMARY_KEY <- c("project_role_skey")

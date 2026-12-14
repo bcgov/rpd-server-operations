@@ -1,3 +1,59 @@
+#' @title PJM Project Activity Dimension
+#'
+#' @description
+#' Loads the current project activity dimension dataset from
+#' InfBronze.pjm_dim_project_activity into the Silver layer. The script
+#' selects the latest version of each project activity record, applies
+#' business-friendly naming and data-type conversions, and publishes a
+#' current-state project activity reference dataset for reporting and
+#' analytical consumption.
+#'
+#' @database BuildingIntelligence
+#' @schema InfSilver
+#' @table DimProjectActivity
+#'
+#' @source InfBronze.pjm_dim_project_activity
+#'
+#' @load_type Full refresh from latest Bronze records
+#' @grain One row per project activity
+#'
+#' @filters Only the most recent Bronze record version is retained for each
+#'   project activity identifier
+#' @filters Records are excluded if no current version exists in Bronze
+#'
+#' @consumers TODO
+#'
+#' @column ProjectActivitySkey Project activity surrogate key
+#' @column WorkbreakdownId Work breakdown structure identifier
+#' @column Code Activity code
+#' @column CodeParent Parent activity code
+#' @column CodeType Activity code classification
+#' @column ActivityDescription Activity description
+#' @column BronzeBatchId Source Bronze batch identifier
+#' @column BronzeLoadTs Timestamp of the Bronze record version selected
+#'
+#' @notes
+#' Data is sourced from InfBronze.pjm_dim_project_activity.
+#'
+#' This table represents the current-state project activity reference
+#' hierarchy used to classify and organize project financial and operational
+#' activity records.
+#'
+#' Technical source-system attribute names are transformed into
+#' business-oriented field names and published in a reporting-friendly
+#' structure.
+#'
+#' Historical project activity versions are retained in the Bronze layer.
+#' Only the most recent version of each project activity record is published
+#' to Silver.
+#'
+#' The dataset provides activity codes, parent-child relationships, and work
+#' breakdown structure identifiers used by downstream project reporting,
+#' budgeting, forecasting, and cost analysis processes.
+#'
+#' @owner David Rattray
+#' @last_reviewed 2026-12-04
+
 # For server logging
 # Begin timer
 task_start <- Sys.time()
@@ -11,11 +67,11 @@ SQL_SERVER <- if (ETL_STATUS == "PROD") {
 }
 DB_NAME <- "BuildingIntelligence"
 SCHEMA_NAME <- "InfSilver"
-TABLE_NAME <- "FactProjectRole"
+TABLE_NAME <- "PjmDimProjectActivity"
 SOURCE_SCHEMA <- "InfBronze"
-SOURCE_TABLE <- "pjm_fact_project_role"
-SOURCE_PRIMARY_KEY <- c("fact_project_role_skey")
-TARGET_PRIMARY_KEY <- c("FactProjectRoleSkey")
+SOURCE_TABLE <- "pjm_dim_project_activity"
+SOURCE_PRIMARY_KEY <- c("project_activity_skey")
+TARGET_PRIMARY_KEY <- c("ProjectActivitySkey")
 TARGET_TABLE <- DBI::Id(schema = SCHEMA_NAME, table = TABLE_NAME)
 TEMP_TABLE <- paste0("#", TABLE_NAME, "Temp")
 API_NAME <- "CBRE"
@@ -38,6 +94,9 @@ con <- dbConnect(
 )
 
 # Query Datasets ####
+# query <- dbSendQuery(con, "SELECT * FROM InfBronze.pjm_dim_project_activity")
+# bronze_data <- dbFetch(query, n = -1)
+# dbClearResult(query)
 pk_cols <- paste(SOURCE_PRIMARY_KEY, collapse = ", ")
 query <- dbSendQuery(
   con,
@@ -47,9 +106,11 @@ query <- dbSendQuery(
     FROM (
       SELECT
       {pk_cols},
-      project_skey,
-      contact_skey,
-      project_role_skey,
+      workbreakdown_id,
+      code,
+      activity_desc,
+      code_parent,
+      code_type,
       row_hash,
       bronze_batch_id,
       bronze_load_ts,
@@ -69,10 +130,12 @@ data <- bronze_data |>
   select(-c(rn)) |>
   # mutate(across(everything(), trimws)) |> # I haven't noticed any need to trim whitespace but maybe need at some point
   mutate(
-    FactProjectRoleSkey = as.character(fact_project_role_skey),
-    ProjectSkey = as.character(project_skey),
-    ContactSkey = as.character(contact_skey),
-    ProjectRoleSkey = as.character(project_role_skey),
+    ProjectActivitySkey = as.character(project_activity_skey),
+    WorkbreakdownId = as.character(workbreakdown_id),
+    Code = code,
+    CodeParent = code_parent,
+    CodeType = code_type,
+    ActivityDescription = activity_desc,
     BronzeBatchId = as.numeric(bronze_batch_id),
     BronzeLoadTs = as.POSIXct(bronze_load_ts, tz = "UTC"),
     .keep = "none",
@@ -85,13 +148,17 @@ if (!dbExistsTable(con, TARGET_TABLE)) {
     "CREATE TABLE
     {SCHEMA_NAME}.{TABLE_NAME}
     (
-      FactProjectRoleSkey       VARCHAR(15)    NOT NULL,
-      ProjectSkey               VARCHAR(15)    NULL,
-      ContactSkey               VARCHAR(15)    NULL,
-      ProjectRoleSkey           VARCHAR(15)    NULL,
+      ProjectActivitySkey       VARCHAR(20)    NOT NULL,
+      WorkbreakdownId           VARCHAR(20)    NULL,
+      Code                      VARCHAR(20)    NULL,
+      CodeParent                VARCHAR(10)    NULL,
+      CodeType                  VARCHAR(20)    NULL,
+      ActivityDescription       VARCHAR(200)   NULL,
       BronzeBatchId             BIGINT         NOT NULL,
       BronzeLoadTs              DATETIME2(0)   NOT NULL,
-      CONSTRAINT PK_silver_fact_project_role PRIMARY KEY CLUSTERED ({paste(TARGET_PRIMARY_KEY, collapse = ', ')})
+
+      CONSTRAINT PK_silver_fact_project_activity
+        PRIMARY KEY CLUSTERED ({paste(TARGET_PRIMARY_KEY, collapse = ', ')})
     );"
   )
 
