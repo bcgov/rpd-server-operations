@@ -6,6 +6,29 @@ library(openxlsx2)
 library(DBI)
 library(odbc)
 
+# Check timezone
+warned <- FALSE
+msg <- NA_character_
+lt <- withCallingHandlers(
+  as.POSIXlt(Sys.time()),
+  warning = function(w) {
+    warned <<- TRUE
+    msg <<- conditionMessage(w)
+    invokeRestart("muffleWarning")
+  }
+)
+
+if (warned) {
+  Sys.setenv(TZ = "Etc/GMT+7")
+  log_etl_warning(
+    api_name = "CBRE",
+    script_name = "INF-BRONZE-ORCHESTRATOR",
+    table_name = "NA",
+    step = "Timezone Check",
+    message = msg
+  )
+}
+
 # Connect to SQL database
 con <- dbConnect(
   odbc(),
@@ -17,11 +40,15 @@ con <- dbConnect(
 
 task_start <- Sys.time()
 
-FileDate <- "2026-11-31"
+FileDate <- "2026-05-31"
+
 input <- openxlsx2::read_xlsx(
-  here::here("input/CapitalAdditions/", FileDate, " FS Capital Forecast.xlsx"),
+  here::here(
+    "input/CapitalAdditions",
+    paste0(FileDate, " FS Capital Forecast.xlsx")
+  ),
   sheet = "DATA",
-  start_row = 2,
+  start_row = 9,
   col_names = TRUE
 )
 
@@ -33,7 +60,8 @@ data <- input |>
   mutate(
     Date = as.Date(FileDate),
     .before = everything()
-  )
+  ) |>
+  filter(startsWith(ProjectNumber, "K"))
 
 # dbRemoveTable(con, Id(schema = "InfBronze", table = "CapitalAdditions"))
 if (!dbExistsTable(con, Id(schema = "InfBronze", table = "CapitalAdditions"))) {
@@ -186,7 +214,8 @@ tryCatch(
 )
 
 task_end <- Sys.time()
-task_duration <- interval(task_start, task_end) / dseconds()
+task_duration <- lubridate::interval(task_start, task_end) /
+  lubridate::dseconds()
 
 if (is.null(etl_error)) {
   log_daily_etl_run(
