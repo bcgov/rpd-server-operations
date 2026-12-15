@@ -1,3 +1,56 @@
+#' @title PJM Project Role Dimension
+#'
+#' @description
+#' Loads the current project role dimension dataset from
+#' InfBronze.pjm_dim_project_role into the Silver layer. The script selects
+#' the latest version of each project role record, applies business-friendly
+#' naming and data-type conversions, and publishes a current-state project
+#' role dimension for reporting and analytical consumption.
+#'
+#' @database BuildingIntelligence
+#' @schema InfSilver
+#' @table PjmDimProjectRole
+#'
+#' @source InfBronze.pjm_dim_project_role
+#'
+#' @databaselocation Windfarm
+#'
+#' @load_type Full refresh from latest Bronze records
+#' @grain One row per project role
+#'
+#' @filters Only the most recent Bronze record version is retained for each
+#' project role surrogate key
+#'
+#' @consumers InfGold.ActivityCodeReport
+#'
+#' @column ProjectRoleSkey Project role surrogate key
+#' @column ProjectRole Project role name or description
+#' @column UniqueId Source-system unique identifier for the project role
+#' @column BronzeBatchId Source Bronze batch identifier
+#' @column BronzeLoadTs Timestamp of the Bronze record version selected
+#'
+#' @notes
+#' Data is sourced from InfBronze.pjm_dim_project_role.
+#'
+#' This table represents the current-state project role dimension and
+#' provides descriptive information about the roles associated with
+#' project management activities.
+#'
+#' Technical source-system attribute names are transformed into
+#' business-oriented field names and converted to the appropriate
+#' analytical data types.
+#'
+#' Historical project role versions are retained in the Bronze layer.
+#' Only the most recent version of each project role record is published
+#' to Silver.
+#'
+#' ProjectRoleSkey is the primary key and provides a relationship to
+#' PjmFactProjectRole, which associates project roles with individual
+#' projects and contacts.
+#'
+#' @owner David Rattray
+#' @last_reviewed 2026-12-15
+
 # For server logging
 # Begin timer
 task_start <- Sys.time()

@@ -1,3 +1,65 @@
+#' @title PJM Project Role Fact
+#'
+#' @description
+#' Loads the current project role fact dataset from
+#' InfBronze.pjm_fact_project_role into the Silver layer. The script selects
+#' the latest version of each project role assignment, applies business-friendly
+#' naming and data-type conversions, and publishes a current-state dataset
+#' linking projects, contacts, and project roles.
+#'
+#' @database BuildingIntelligence
+#' @schema InfSilver
+#' @table PjmFactProjectRole
+#'
+#' @source InfBronze.pjm_fact_project_role
+#'
+#' @databaselocation Windfarm
+#'
+#' @load_type Full refresh from latest Bronze records
+#' @grain One row per project role assignment
+#'
+#' @filters Only the most recent Bronze record version is retained for each
+#' project role assignment surrogate key
+#'
+#' @consumers InfGold.ActivityCodeReport
+#'
+#' @column FactProjectRoleSkey Project role assignment surrogate key
+#' @column ProjectSkey Associated project surrogate key
+#' @column ContactSkey Associated contact surrogate key
+#' @column ProjectRoleSkey Associated project role surrogate key
+#' @column BronzeBatchId Source Bronze batch identifier
+#' @column BronzeLoadTs Timestamp of the Bronze record version selected
+#'
+#' @notes
+#' Data is sourced from InfBronze.pjm_fact_project_role.
+#'
+#' This table represents the current-state relationships between projects,
+#' contacts, and project roles. Each record identifies a project role
+#' assignment using the associated project, contact, and role surrogate keys.
+#'
+#' Technical source-system attribute names are transformed into
+#' business-oriented field names and converted to the appropriate
+#' analytical data types.
+#'
+#' Historical project role assignment versions are retained in the Bronze
+#' layer. Only the most recent version of each assignment record is
+#' published to Silver.
+#'
+#' FactProjectRoleSkey is the primary key.
+#'
+#' ProjectSkey provides a relationship to project datasets such as
+#' PjmFactProject and PjmDimProject.
+#'
+#' ContactSkey provides a relationship to PjmDimContact.
+#'
+#' ProjectRoleSkey provides a relationship to PjmDimProjectRole.
+#'
+#' Together, these relationships support reporting on project participants,
+#' their assigned roles, and their associations with individual projects.
+#'
+#' @owner David Rattray
+#' @last_reviewed 2026-12-15
+
 # For server logging
 # Begin timer
 task_start <- Sys.time()

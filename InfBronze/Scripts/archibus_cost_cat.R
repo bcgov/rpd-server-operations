@@ -13,6 +13,8 @@
 #'
 #' @source CBRE API archibus_cost_cat entity
 #'
+#' @databaselocation Windfarm
+#'
 #' @load_type Incremental append with hash-based change detection
 #' @grain One row per cost category version per bronze load timestamp
 #'

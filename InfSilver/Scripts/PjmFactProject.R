@@ -9,9 +9,11 @@
 #'
 #' @database BuildingIntelligence
 #' @schema InfSilver
-#' @table FactProject
+#' @table PjmFactProject
 #'
 #' @source InfBronze.pjm_fact_project
+#'
+#' @databaselocation Windfarm
 #'
 #' @load_type Full refresh from latest Bronze records
 #' @grain One row per project
@@ -20,7 +22,7 @@
 #'   project identifier
 #' @filters Records are excluded if no current version exists in Bronze
 #'
-#' @consumers TODO
+#' @consumers InfGold.ActivityCodeReport
 #'
 #' @column ProjectSkey Project surrogate key
 #' @column PropertySkey Associated property surrogate key

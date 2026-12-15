@@ -52,6 +52,7 @@ ORCHESTRATOR_NAME <- "INF-GOLD-ORCHESTRATOR"
 
 scripts <- c(
   "InfGold/Scripts/FacilityDetail.R",
+  "InfGold/Scripts/OccupancyReport.R",
   "InfGold/Scripts/ORG2000.R",
   "InfGold/Scripts/SpaceAllocation.R"
 )

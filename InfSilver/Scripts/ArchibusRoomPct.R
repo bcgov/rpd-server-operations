@@ -13,6 +13,8 @@
 #'
 #' @source InfBronze.archibus_rmpct
 #'
+#' @databaselocation Windfarm
+#'
 #' @load_type Full refresh from latest Bronze records
 #' @grain One row per room occupancy assignment
 #'
@@ -65,7 +67,7 @@
 task_start <- Sys.time()
 
 # Setup necessary variables
-ETL_STATUS <- "DEV"
+ETL_STATUS <- "TEST"
 SQL_SERVER <- if (ETL_STATUS == "PROD") {
   "dynamo.idir.bcgov\\CA_PRD"
 } else {

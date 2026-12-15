@@ -11,6 +11,8 @@
 #' @schema InfGold
 #' @table ORG2000
 #'
+#' @databaselocation Windfarm
+#'
 #' @source InfSilver.ArchibusDepartment Current-state department information
 #' @source InfSilver.ArchibusDivision Current-state division information
 #'
@@ -58,7 +60,7 @@ etl_error <- NULL
 if (is.null(etl_error)) {
   tryCatch(
     {
-      ETL_STATUS <- "DEV"
+      ETL_STATUS <- "TEST"
       SQL_SERVER <- if (ETL_STATUS == "PROD") {
         "dynamo.idir.bcgov\\CA_PRD"
       } else {

@@ -1,3 +1,58 @@
+#' @title PJM Contact Dimension
+#'
+#' @description
+#' Loads the current contact dimension dataset from InfBronze.pjm_dim_contact
+#' into the Silver layer. The script selects the latest version of each contact
+#' record, applies business-friendly naming and data-type conversions, and
+#' publishes a current-state contact dataset for reporting and analytical
+#' consumption.
+#'
+#' @database BuildingIntelligence
+#' @schema InfSilver
+#' @table PjmDimContact
+#'
+#' @source InfBronze.pjm_dim_contact
+#'
+#' @databaselocation Windfarm
+#'
+#' @load_type Full refresh from latest Bronze records
+#' @grain One row per contact
+#'
+#' @filters Only the most recent Bronze record version is retained for each
+#' contact surrogate key
+#'
+#' @consumers InfGold.ActivityCodeReport
+#'
+#' @column ContactSkey Contact surrogate key
+#' @column ContactId Source contact identifier
+#' @column EmailId Contact email identifier
+#' @column FirstName Contact first name
+#' @column LastName Contact last name
+#' @column CompanyName Associated company name
+#' @column JobTitle Contact job title
+#' @column BronzeBatchId Source Bronze batch identifier
+#' @column BronzeLoadTs Timestamp of the Bronze record version selected
+#'
+#' @notes
+#' Data is sourced from InfBronze.pjm_dim_contact.
+#'
+#' This table represents the current-state contact dimension and provides
+#' contact identification, company affiliation, and job title information
+#' for downstream project management reporting.
+#'
+#' Technical source-system attribute names are transformed into
+#' business-oriented field names and converted to the appropriate
+#' analytical data types.
+#'
+#' Historical contact versions are retained in the Bronze layer. Only the
+#' most recent version of each contact record is published to Silver.
+#'
+#' ContactSkey is the primary key and can be used to associate contacts
+#' with project roles through PjmFactProjectRole.
+#'
+#' @owner David Rattray
+#' @last_reviewed 2026-12-15
+
 # For server logging
 # Begin timer
 task_start <- Sys.time()

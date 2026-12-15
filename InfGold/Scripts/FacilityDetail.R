@@ -11,6 +11,8 @@
 #' @schema    InfGold
 #' @table     FacilityDetail
 #'
+#' @databaselocation Windfarm
+#'
 #' @source    InfSilver.ArchibusBuilding Archibus building information
 #' @source    InfSilver.ArchibusProperty Archibus property information
 #' @source    DATA_OWNER.RPD_LAND lat/lon information for properties from GIS Team
@@ -70,7 +72,7 @@ etl_error <- NULL
 if (is.null(etl_error)) {
   tryCatch(
     {
-      ETL_STATUS <- "DEV"
+      ETL_STATUS <- "TEST"
       SQL_SERVER <- if (ETL_STATUS == "PROD") {
         "dynamo.idir.bcgov\\CA_PRD"
       } else {
@@ -341,7 +343,11 @@ if (is.null(etl_error)) {
             step = "BC_Geocoder",
             status = "PROGRESS",
             message = paste(
-              "Processed", ii, "of", nrow(AddressList), "addresses"
+              "Processed",
+              ii,
+              "of",
+              nrow(AddressList),
+              "addresses"
             )
           )
         }
@@ -512,7 +518,6 @@ if (is.null(etl_error) && !dbExistsTable(con, TARGET_TABLE)) {
 # Control database transaction to ensure all steps done together or not at all
 
 if (is.null(etl_error)) {
-
   transaction_started <- FALSE
 
   tryCatch(
@@ -641,11 +646,10 @@ if (is.null(etl_error)) {
         status = "COMPLETE"
       )
 
-      #     n_deleted <<- n_deleted
       n_inserted <<- n_inserted
       cat("ETL complete — inserted:", n_inserted, "\n")
-      #     n_updated <<- n_updated
-      # rollback transaction on fail, completion of error handling
+
+      # rollback transaction on failure
     },
     error = function(e) {
       etl_error <<- e

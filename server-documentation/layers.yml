@@ -17,6 +17,7 @@ layers:
       Reporting tables built from the Silver layer and consumed by Power BI.
     run_order:
       - FacilityDetail
+      - OccupancyReport
       - ORG2000
       - SpaceAllocation
 

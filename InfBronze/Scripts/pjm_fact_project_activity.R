@@ -14,6 +14,8 @@
 #'
 #' @source CBRE EDP API pjm_fact_project_activity_vw entity
 #'
+#' @databaselocation Windfarm
+#'
 #' @load_type Incremental append with hash-based change detection
 #' @grain One row per project activity record version per bronze load timestamp
 #'
