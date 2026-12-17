@@ -50,6 +50,7 @@
 # For server logging
 # Begin timer
 task_start <- Sys.time()
+etl_error <- NULL
 
 # Setup necessary variables
 ETL_STATUS <- "TEST"
@@ -255,12 +256,13 @@ data <- bronze_data |>
 
 # dbRemoveTable(con, TARGET_TABLE)
 
-col_defs <- "
+col_defs <- glue::glue(
+  "
   ProjectSkey                   VARCHAR(10)   NOT NULL,
-  YtdWorkComplete,
+  YtdWorkComplete               DECIMAL(18,2) NULL,
   WsiRegion                     VARCHAR(100)  NULL,
-  WorkComplete,
-  TotalForecastCost,
+  WorkComplete                  DECIMAL(18,2) NULL,
+  TotalForecastCost             DECIMAL(18,2) NULL,
   ServiceType                   VARCHAR(100)  NULL,
   ProposedUseAgreement          VARCHAR(50)   NULL,
   ProjectType                   VARCHAR(50)   NULL,
@@ -270,89 +272,74 @@ col_defs <- "
   PmoSource                     VARCHAR(50)   NULL,
   PjmFeePercentage              DECIMAL(18,2) NULL,
   Organization                  VARCHAR(150)  NULL,
-  LeaseId                       VARCHAR() NULL,
-  Id                            VARCHAR() NULL,
-  FundingType                   VARCHAR() NULL,
-  EstimateType                  VARCHAR() NULL,
-  Complexity                    VARCHAR() NULL,
-  ChargeAction                  VARCHAR() NULL,
-  SubOrganization               VARCHAR() NULL,
-  AresNumber                    VARCHAR() NULL,
-  AgreementNumber               VARCHAR() NULL,
-  CharterAgreed                 VARCHAR() NULL,
-  RisksAssumptionsConstraints   VARCHAR() NULL,
-  IsActive                      VARCHAR() NULL,
-  ProjectStatus                 VARCHAR() NULL,
-  SubIndustryType               VARCHAR() NULL,
-  RiskStatus                    VARCHAR() NULL,
-  ScheduleHealth                VARCHAR() NULL,
-  BudgetHealth                  VARCHAR() NULL,
-  OverallProjectHealth          VARCHAR() NULL,
-  Industry                      VARCHAR() NULL,
-  ProjectNumber                 VARCHAR() NULL,
-  ProjectComment                VARCHAR() NULL,
-  ScopeDescription              VARCHAR() NULL,
-  ProjectName                   VARCHAR() NULL,
-  ProjMgmtDeliverables          VARCHAR() NULL,
-  ProjDecisionFramework         VARCHAR() NULL,
-  Communications                VARCHAR() NULL,
-  CoreProjTeam                  VARCHAR() NULL,
-  ProjectSchedule               VARCHAR() NULL,
-  ProjectBudget                 VARCHAR() NULL,
-  ProjectScope                  VARCHAR() NULL,
-  ProjectObjective              VARCHAR() NULL,
-  QualifyFusion                 VARCHAR() NULL,
-  FusionProjectType             VARCHAR() NULL,
-  RiskComments                  VARCHAR() NULL,
-  ScheduleComments              VARCHAR() NULL,
-  BudgetComments                VARCHAR() NULL,
-  ScopeHealthComments           VARCHAR() NULL,
-  ProjAdminNotes                VARCHAR() NULL,
-  ScopeHealth                   VARCHAR() NULL,
-  ClientBillingStatus           VARCHAR() NULL,
-  FyClosed                      VARCHAR() NULL,
-  CapitalPlanningRef            VARCHAR() NULL,
-  PSRApplicable                 VARCHAR() NULL,
-  ERProjectCategory             VARCHAR() NULL,
-  ParentProjectNumber           VARCHAR() NULL,
-  GL2                           VARCHAR() NULL,
+  LeaseId                       VARCHAR(30)   NULL,
+  Id                            VARCHAR(30)   NULL,
+  FundingType                   VARCHAR(30)   NULL,
+  EstimateType                  VARCHAR(30)   NULL,
+  Complexity                    VARCHAR(30)   NULL,
+  ChargeAction                  VARCHAR(30)   NULL,
+  SubOrganization               VARCHAR(100)  NULL,
+  AresNumber                    VARCHAR(50)   NULL,
+  AgreementNumber               VARCHAR(100)  NULL,
+  CharterAgreed                 VARCHAR(9)    NULL,
+  RisksAssumptionsConstraints   VARCHAR(900)  NULL,
+  IsActive                      VARCHAR(9)    NULL,
+  ProjectStatus                 VARCHAR(150)  NULL,
+  SubIndustryType               VARCHAR(100)  NULL,
+  RiskStatus                    VARCHAR(20)   NULL,
+  ScheduleHealth                VARCHAR(20)   NULL,
+  BudgetHealth                  VARCHAR(20)   NULL,
+  OverallProjectHealth          VARCHAR(20)   NULL,
+  Industry                      VARCHAR(50)   NULL,
+  ProjectNumber                 VARCHAR(50)   NULL,
+  ProjectComment                VARCHAR(MAX)  NULL,
+  ScopeDescription              VARCHAR(MAX)  NULL,
+  ProjectName                   VARCHAR(250)  NULL,
+  ProjMgmtDeliverables          VARCHAR(250)  NULL,
+  ProjDecisionFramework         VARCHAR(250)  NULL,
+  Communications                VARCHAR(500)  NULL,
+  CoreProjTeam                  VARCHAR(MAX)  NULL,
+  ProjectSchedule               VARCHAR(750)  NULL,
+  ProjectBudget                 VARCHAR(750)  NULL,
+  ProjectScope                  VARCHAR(MAX)  NULL,
+  ProjectObjective              VARCHAR(MAX)  NULL,
+  QualifyFusion                 VARCHAR(1)    NULL,
+  FusionProjectType             VARCHAR(100)  NULL,
+  RiskComments                  VARCHAR(MAX)  NULL,
+  ScheduleComments              VARCHAR(MAX)  NULL,
+  BudgetComments                VARCHAR(MAX)  NULL,
+  ScopeHealthComments           VARCHAR(MAX)  NULL,
+  ProjAdminNotes                VARCHAR(MAX)  NULL,
+  ScopeHealth                   VARCHAR(MAX)  NULL,
+  ClientBillingStatus           VARCHAR(50)   NULL,
+  FyClosed                      VARCHAR(10)   NULL,
+  CapitalPlanningRef            VARCHAR(MAX)  NULL,
+  PSRApplicable                 VARCHAR(10)   NULL,
+  ERProjectCategory             VARCHAR(50)   NULL,
+  ParentProjectNumber           VARCHAR(50)   NULL,
+  GL2                           VARCHAR(50)   NULL,
   BronzeBatchId                 BIGINT        NOT NULL,
   BronzeLoadTs                  DATETIME2(0)  NOT NULL,
-  CONSTRAINT PK_silver_pjm_dim_proj PRIMARY KEY CLUSTERED ({paste(TARGET_PRIMARY_KEY, collapse = ', ')})
+  CONSTRAINT PK_silver_dim_project
+        PRIMARY KEY CLUSTERED ({paste({TARGET_PRIMARY_KEY}, collapse = ', ')})
 "
-if (!dbExistsTable(con, TARGET_TABLE)) {
+)
+
+if (is.null(etl_error) && !dbExistsTable(con, TARGET_TABLE)) {
   dbExecute(
     con,
     glue::glue("CREATE TABLE {SCHEMA_NAME}.{TABLE_NAME} ({col_defs});")
   )
 }
 
-if (!dbExistsTable(con, TARGET_TABLE)) {
-  sql <- glue::glue(
-    "CREATE TABLE
-    {SCHEMA_NAME}.{TABLE_NAME}
-    (
-      ProjectActivitySkey       VARCHAR(20)    NOT NULL,
-      WorkbreakdownId           VARCHAR(20)    NULL,
-      Code                      VARCHAR(20)    NULL,
-      CodeParent                VARCHAR(10)    NULL,
-      CodeType                  VARCHAR(20)    NULL,
-      ActivityDescription       VARCHAR(200)   NULL,
-      BronzeBatchId             BIGINT         NOT NULL,
-      BronzeLoadTs              DATETIME2(0)   NOT NULL,
+# Database Transaction ####
+# Control database transaction to ensure all steps done together or not at all
 
-      CONSTRAINT PK_silver_fact_project_activity
-        PRIMARY KEY CLUSTERED ({paste(TARGET_PRIMARY_KEY, collapse = ', ')})
-    );"
-  )
-
-  dbExecute(con, sql)
-}
-
-etl_error <- NULL
+if (is.null(etl_error)) {
+  transaction_started <- FALSE
 
 dbBegin(con)
-
+transaction_started <- TRUE
 tryCatch(
   {
     prior_n <- dbGetQuery(
