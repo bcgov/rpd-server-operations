@@ -154,7 +154,8 @@ Issues <- data |>
       if (length(n) == 0) NA_character_ else paste(n, collapse = "; ")
     })
   ) |>
-  select(-c(InfTeam))
+  select(-c(InfTeam)) |>
+  ensure_columns(c("InfDivision", "InfBranch"))
 
 linked_issues <- purrr::map_dfr(
   data$issues,
