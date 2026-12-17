@@ -256,6 +256,7 @@ if (is.null(etl_error)) {
 
       # RoomAllocation ####
       RoomAllocation <- RoomAllocatedData |>
+        filter(PoBCStatus %in% c("Active")) |> # note there are both "Retired" and "3" statuses to remove
         select(
           RoomPctId,
           BuildingId,
