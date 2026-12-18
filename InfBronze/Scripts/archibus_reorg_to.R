@@ -1,8 +1,9 @@
 # For server logging
 # Begin timer
 task_start <- Sys.time()
+etl_error <- NULL
 
-# Setup necessary variables
+# Setup necesNULL# Setup necessary variables
 ETL_STATUS <- "TEST"
 SQL_SERVER <- if (ETL_STATUS == "PROD") {
   "dynamo.idir.bcgov\\CA_PRD"
@@ -11,10 +12,10 @@ SQL_SERVER <- if (ETL_STATUS == "PROD") {
 }
 DB_NAME <- "BuildingIntelligence"
 SCHEMA_NAME <- "InfBronze"
-TABLE_NAME <- "archibus_invoice"
-CBRE_TABLE_NAME <- "archibus_invoice"
-PRIMARY_KEY <- c("invoice_invoice_id_key")
-EMAIL_FILTER <- "invoice"
+TABLE_NAME <- "archibus_reorg_to"
+CBRE_TABLE_NAME <- "archibus_reorg_to"
+EMAIL_FILTER <- "reorg_to"
+PRIMARY_KEY <- c("reorg_to_company_key", "reorg_to_company_new_key")
 TARGET_TABLE <- DBI::Id(schema = SCHEMA_NAME, table = TABLE_NAME)
 TEMP_TABLE <- paste0("#", TABLE_NAME, "Temp")
 API_NAME <- "CBRE"
@@ -35,7 +36,7 @@ con <- dbConnect(
   Trusted_Connection = "Yes"
 )
 
-# connect to graph api
+
 appId <- "267fc93d-3fa0-4942-88f9-02f4f7fee693"
 tenantId <- "6fdb5200-3d0d-4a8a-b036-d3685e359adc"
 mailbox <- "RPD.SpBooking@gov.bc.ca"
@@ -44,7 +45,8 @@ credential <- keyring::key_get(service = "GraphAPI", username = appId)
 current_date <- as.POSIXct(Sys.Date(), tz = "UTC")
 
 # Set proxy environment variable
-Sys.setenv(HTTPS_PROXY = "142.34.229.249:8080")
+apply_proxy_env_if_needed()
+# Sys.setenv(HTTPS_PROXY = "142.34.229.249:8080")
 
 token <- AzureAuth::get_azure_token(
   resource = "https://graph.microsoft.com",
@@ -106,54 +108,40 @@ raw_bytes <- base64decode(att$contentBytes)
 email_data <- readr::read_csv(I(rawToChar(raw_bytes)), show_col_types = FALSE)
 
 data <- email_data |>
-  rename_with(~ gsub("\\.", "_", .))
+  rename(
+    reorg_to_company_new_key = `reorg_to.company_new.key`,
+    reorg_to_company_key = `reorg_to.company.key`,
+    reorg_to_company_new = `reorg_to.company_new`,
+    reorg_to_project_id = `reorg_to.project_id`,
+    reorg_to_company = `reorg_to.company`,
+    reorg_to_project_id_key = `reorg_to.project_id.key`
+  )
 
 EXCLUDED_FROM_HASH <- c(
-  "invoice_invoice_id_key" # natural key itself — not a "value" to hash
+  "reorg_to_company_key", # natural key itself — not a "value" to hash
+  "reorg_to_company_new_key" # natural key itself — not a "value" to hash
 )
 
 # dbRemoveTable(con, TARGET_TABLE)
-if (!dbExistsTable(con, TARGET_TABLE)) {
+if (is.null(etl_error) && !dbExistsTable(con, TARGET_TABLE)) {
   sql <- glue::glue(
     "CREATE TABLE
     {SCHEMA_NAME}.{TABLE_NAME}
     (
-      invoice_invoice_id_key          INT           NOT NULL,
-      invoice_qty_received            DECIMAL(19,4) NULL,
-      invoice_amount_billed           DECIMAL(19,2) NULL,
-      invoice_description             VARCHAR(1000) NULL,
-      invoice_amount_reimbursable     DECIMAL(19,2) NULL,
-      invoice_amount_approved         DECIMAL(19,2) NULL,
-      invoice_qty_accepted            DECIMAL(19,4) NULL,
-      invoice_amount_lien_tax         DECIMAL(19,2) NULL,
-      invoice_amount_lien             DECIMAL(19,2) NULL,
-      invoice_tax_rate                DECIMAL(19,4) NULL,
-      invoice_date_expected_rec       DATETIME2     NULL,
-      invoice_amount_billed_total     DECIMAL(19,2) NULL,
-      invoice_amount_vat_invoice      DECIMAL(19,2) NULL,
-      invoice_date_sent               DATETIME2     NULL,
-      invoice_terms                   VARCHAR(20)   NULL,
-      invoice_amount_tot_invoice      DECIMAL(19,2) NULL,
-      invoice_qty_invoiced            DECIMAL(19,4) NULL,
-      invoice_amount_deficiency_tax   DECIMAL(19,2) NULL,
-      invoice_company                 BIGINT        NULL,
-      invoice_invoice_id              BIGINT        NULL,
-      invoice_amount_base_invoice     DECIMAL(19,2) NULL,
-      invoice_amount_deficiency       DECIMAL(19,2) NULL,
-      invoice_status                  VARCHAR(20)   NULL,
-      invoice_amount_closed           DECIMAL(19,2) NULL,
-      invoice_amount_tax              DECIMAL(19,2) NULL,
-      row_hash                        CHAR(32)      NOT NULL,
-      bronze_batch_id                 BIGINT        NOT NULL,
-      bronze_load_ts                  DATETIME2(0)  NOT NULL,
-      CONSTRAINT PK_bronze_invoice PRIMARY KEY CLUSTERED ({paste(PRIMARY_KEY, collapse = ', ')}, bronze_load_ts)
+      reorg_to_company_new_key         INT          NOT NULL,
+      reorg_to_company_key             INT          NOT NULL,
+      reorg_to_company_new             INT          NULL,
+      reorg_to_project_id              VARCHAR(25)  NULL,
+      reorg_to_company                 INT          NULL,
+      reorg_to_project_id_key          VARCHAR(25)  NULL,
+      row_hash                         CHAR(32)     NOT NULL,
+      bronze_batch_id                  BIGINT       NOT NULL,
+      bronze_load_ts                   DATETIME2(0) NOT NULL,
+      CONSTRAINT PK_bronze_reorg_to PRIMARY KEY CLUSTERED ({paste(PRIMARY_KEY, collapse = ', ')}, bronze_load_ts)
     );"
   )
-
   dbExecute(con, sql)
 }
-
-etl_error <- NULL
 
 # Hash and Classify Data ####
 tryCatch(
@@ -295,31 +283,3 @@ if (is.null(etl_error)) {
 
 # Unset proxy environment variable
 Sys.unsetenv("HTTPS_PROXY")
-
-# rename(
-#   invoice_invoice_id_key = invoice.invoice_id.key,
-#   invoice_qty_received = invoice.qty_received,
-#   invoice_amount_billed = invoice.amount_billed,
-#   invoice_description = invoice.description,
-#   invoice_amount_reimbursable = invoice.amount_reimbursable,
-#   invoice_amount_approved = invoice.amount_approved,
-#   invoice_qty_accepted = invoice.qty_accepted,
-#   invoice_amount_lien_tax = invoice.amount_lien_tax,
-#   invoice_amount_lien = invoice.amount_lien,
-#   invoice_tax_rate = invoice.tax_rate,
-#   invoice_date_expected_rec = invoice.date_expected_rec,
-#   invoice_amount_billed_total = invoice.amount_billed_total,
-#   invoice_amount_vat_invoice = invoice.amount_vat_invoice,
-#   invoice_date_sent = invoice.date_sent,
-#   invoice_terms = invoice.terms,
-#   invoice_amount_tot_invoice = invoice.amount_tot_invoice,
-#   invoice_qty_invoiced = invoice.qty_invoiced,
-#   invoice_amount_deficiency_tax = invoice.amount_deficiency_tax,
-#   invoice_company = invoice.company,
-#   invoice_invoice_id = invoice.invoice_id,
-#   invoice_amount_base_invoice = invoice.amount_base_invoice,
-#   invoice_amount_deficiency = invoice.amount_deficiency,
-#   invoice_status = invoice.status,
-#   invoice_amount_closed = invoice.amount_closed,
-#   invoice_amount_tax = invoice.amount_tax
-# )

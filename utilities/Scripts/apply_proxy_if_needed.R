@@ -7,3 +7,11 @@ apply_proxy_if_needed <- function(
   }
   req
 }
+
+apply_proxy_env_if_needed <- function(
+  etl_env = Sys.getenv("ETL_ENV", unset = "UNKNOWN")
+) {
+  if (etl_env == "Muon") {
+    Sys.setenv(HTTPS_PROXY = "142.34.229.249:8080")
+  }
+}
