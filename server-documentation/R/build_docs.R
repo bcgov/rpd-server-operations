@@ -210,50 +210,52 @@ if (length(issues)) {
     n_err,
     sum(iss$severity == "warn")
   ))
-  if (strict && n_err > 0) quit(status = 1)
-} else {
-  cat("\nNo issues.\n")
-}
-
-if ("--render" %in% args) {
-  quarto <- Sys.which("quarto")
-  if (!nzchar(quarto)) {
-    quarto <- Sys.getenv("QUARTO_PATH")
-  } # fallback if not on PATH
-  if (!nzchar(quarto)) {
-    stop("quarto executable not found; add it to PATH or set QUARTO_PATH")
+  if ("--render" %in% args && length(issues)) {
+    stop(
+      "Documentation rendering cancelled: validation issues detected."
+    )
   }
 
-  status <- system2(quarto, c("render", shQuote(site_dir)))
-  if (status != 0) {
-    stop("quarto render failed with status ", status)
-  }
+  if ("--render" %in% args) {
+    quarto <- Sys.which("quarto")
+    if (!nzchar(quarto)) {
+      quarto <- Sys.getenv("QUARTO_PATH")
+    } # fallback if not on PATH
+    if (!nzchar(quarto)) {
+      stop("quarto executable not found; add it to PATH or set QUARTO_PATH")
+    }
 
-  status <- system2(
-    quarto,
-    c(
-      "render",
-      shQuote(
-        file.path(
-          handbook_dir,
-          "BuildingIntelligence.qmd"
+    status <- system2(quarto, c("render", shQuote(site_dir)))
+    if (status != 0) {
+      stop("quarto render failed with status ", status)
+    }
+
+    status <- system2(
+      quarto,
+      c(
+        "render",
+        shQuote(
+          file.path(
+            handbook_dir,
+            "BuildingIntelligence.qmd"
+          )
         )
       )
     )
-  )
 
-  if (status != 0) {
-    stop(
-      "handbook render failed with status ",
-      status
+    if (status != 0) {
+      stop(
+        "handbook render failed with status ",
+        status
+      )
+    }
+    message(
+      "Rendered website from ",
+      site_dir,
+      "\nRendered handbook from ",
+      handbook_dir
     )
   }
-  message(
-    "Rendered website from ",
-    site_dir,
-    "\nRendered handbook from ",
-    handbook_dir
-  )
 }
 
 # console override

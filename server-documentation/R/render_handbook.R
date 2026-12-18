@@ -50,6 +50,10 @@ render_handbook <- function(layers, scripts_by_layer) {
           s$meta$table
         ),
         sprintf(
+          "- **Database Location:** %s",
+          s$meta$databaselocation %||% ""
+        ),
+        sprintf(
           "- **Load Type:** %s",
           s$meta$load_type
         ),

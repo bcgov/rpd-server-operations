@@ -254,7 +254,7 @@ to_recipients <- lapply(recipient, \(addr) {
 })
 
 # Set proxy environment variable
-Sys.setenv(HTTPS_PROXY = "142.34.229.249:8080")
+apply_proxy_env_if_needed()
 
 log_etl_process(
   script_name = "ETL-Daily-Digest",

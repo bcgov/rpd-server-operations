@@ -1,9 +1,71 @@
+#' @title PJM Project Fact
+#'
+#' @description
+#' Loads the current project fact dataset from InfBronze.pjm_fact_project into
+#' the Silver layer. The script selects the latest version of each project
+#' record, applies business-friendly naming and data-type conversions, and
+#' publishes a current-state project dataset for reporting and analytical
+#' consumption.
+#'
+#' @database BuildingIntelligence
+#' @schema InfSilver
+#' @table PjmFactProject
+#'
+#' @source InfBronze.pjm_fact_project
+#'
+#' @databaselocation Windfarm
+#'
+#' @load_type Full refresh from latest Bronze records
+#' @grain One row per project
+#'
+#' @filters Only the most recent Bronze record version is retained for each
+#'   project identifier
+#' @filters Records are excluded if no current version exists in Bronze
+#'
+#' @consumers InfGold.ActivityCodeReport
+#'
+#' @column ProjectSkey Project surrogate key
+#' @column PropertySkey Associated property surrogate key
+#' @column TargetFinishDate Planned project completion date
+#' @column TargetStartDate Planned project start date
+#' @column EstimatedPjmFees Estimated project management fees
+#' @column EstimatedBudget Estimated project budget
+#' @column CharterDate Project charter date
+#' @column RentableArea Associated rentable area
+#' @column UsableArea Associated usable area
+#' @column ProjectStatus Current project status
+#' @column ProjectPhase Current project phase
+#' @column ReportingHierarchySkey Reporting hierarchy surrogate key
+#' @column BronzeBatchId Source Bronze batch identifier
+#' @column BronzeLoadTs Timestamp of the Bronze record version selected
+#'
+#' @notes
+#' Data is sourced from InfBronze.pjm_fact_project.
+#'
+#' This table represents the current-state project fact dataset and provides
+#' project-level budget, fee, schedule, property, and status information for
+#' downstream reporting and analytical consumption.
+#'
+#' Technical source-system attribute names are transformed into
+#' business-oriented field names and key financial, area, and date fields are
+#' converted to analytical data types.
+#'
+#' Historical project versions are retained in the Bronze layer. Only the
+#' most recent version of each project record is published to Silver.
+#'
+#' This dataset serves as the central project-level fact table for project
+#' management reporting and is expected to join with project activity,
+#' project role, contact, client, and reporting hierarchy dimensions.
+#'
+#' @owner David Rattray
+#' @last_reviewed 2026-12-04
+
 # For server logging
 # Begin timer
 task_start <- Sys.time()
 
 # Setup necessary variables
-ETL_STATUS <- "DEV"
+ETL_STATUS <- "TEST"
 SQL_SERVER <- if (ETL_STATUS == "PROD") {
   "dynamo.idir.bcgov\\CA_PRD"
 } else {
@@ -11,9 +73,9 @@ SQL_SERVER <- if (ETL_STATUS == "PROD") {
 }
 DB_NAME <- "BuildingIntelligence"
 SCHEMA_NAME <- "InfSilver"
-TABLE_NAME <- "DimProject"
+TABLE_NAME <- "PjmFactProject"
 SOURCE_SCHEMA <- "InfBronze"
-SOURCE_TABLE <- "pjm_dim_project"
+SOURCE_TABLE <- "pjm_fact_project"
 SOURCE_PRIMARY_KEY <- c("project_skey")
 TARGET_PRIMARY_KEY <- c("ProjectSkey")
 TARGET_TABLE <- DBI::Id(schema = SCHEMA_NAME, table = TABLE_NAME)
@@ -38,7 +100,7 @@ con <- dbConnect(
 )
 
 # Query Datasets ####
-# query <- dbSendQuery(con, "SELECT * FROM InfBronze.pjm_dim_project")
+# query <- dbSendQuery(con, "SELECT * FROM InfBronze.pjm_fact_project")
 # bronze_data <- dbFetch(query, n = -1)
 # dbClearResult(query)
 pk_cols <- paste(SOURCE_PRIMARY_KEY, collapse = ", ")
@@ -50,7 +112,19 @@ query <- dbSendQuery(
     FROM (
       SELECT
       {pk_cols},
-
+      project_duration,
+      property_skey,
+      target_finish_date,
+      target_start_date,
+      estimated_pjm_fees,
+      estimated_budget,
+      charter_date,
+      rentable_area,
+      usable_area,
+      project_status,
+      project_phase,
+      project_contingency_percent,
+      reporting_hierarchy_skey,
       row_hash,
       bronze_batch_id,
       bronze_load_ts,
@@ -71,59 +145,29 @@ data <- bronze_data |>
   # mutate(across(everything(), trimws)) |> # I haven't noticed any need to trim whitespace but maybe need at some point
   mutate(
     ProjectSkey = as.character(project_skey),
-
-    # SETUP COLUMN NAMES
-    csf_ytdworkcomplete,
-    csf_wsiregion,
-    csf_workcomplete,
-    csf_totalforecastfinalcost,
-    csf_servicetype,
-    csf_proposeduseagreement,
-    csf_projecttype,
-    csf_projectsubtype,
-    csf_programtype,
-    csf_previouslyreportedcurrentfyytdvowcompleted,
-    csf_pmosource,
-    csf_pjmfeepercentage,
-    csf_ministryparentorg,
-    csf_leaseid,
-    csf_id,
-    csf_fundingtype,
-    csf_estimatetype,
-    csf_createddatetime,
-    csf_complexity,
-    csf_clientrecoverable,
-    csf_chargeaction,
-    csf_branchchildorg,
-    csf_aresnumber,
-    csf_agreementnumber,
-    risks_assumptions_constraints,
-    client_project_status,
-    risk_status,
-    schedule_health,
-    budget_health,
-    overall_project_health,
-    client_industry,
-    client_project_number,
-    project_comment,
-    project_type,
-    scope_desc,
-    project_name,
-    project_objective,
-    standard_project_type,
-    risk_comments,
-    schedule_comments,
-    budget_comments,
-    csf_scopehealthcomments,
-    csf_projectadministrationnotes,
-    csf_scopehealth,
-    csf_clientbillingstatus,
-    csf_fyclosed,
-    csf_capitalplanningreference,
-    csf_psrapplicable,
-    csf_erprojectcategory,
-    csf_parentprojectnumber,
-    csf_gl2,
+    PropertySkey = as.character(property_skey),
+    TargetFinishDate = as.POSIXct(
+      target_finish_date,
+      format = "%Y-%m-%dT%H:%M:%OSZ",
+      tz = "UTC"
+    ),
+    TargetStartDate = as.POSIXct(
+      target_start_date,
+      format = "%Y-%m-%dT%H:%M:%OSZ",
+      tz = "UTC"
+    ),
+    EstimatedPjmFees = as.double(estimated_pjm_fees),
+    EstimatedBudget = as.double(estimated_budget),
+    CharterDate = as.POSIXct(
+      charter_date,
+      format = "%Y-%m-%dT%H:%M:%OSZ",
+      tz = "UTC"
+    ),
+    RentableArea = as.double(rentable_area),
+    UsableArea = as.double(usable_area),
+    ProjectStatus = project_status,
+    ProjectPhase = project_phase,
+    ReportingHierarchySkey = as.character(reporting_hierarchy_skey),
     BronzeBatchId = as.numeric(bronze_batch_id),
     BronzeLoadTs = as.POSIXct(bronze_load_ts, tz = "UTC"),
     .keep = "none",
@@ -136,17 +180,21 @@ if (!dbExistsTable(con, TARGET_TABLE)) {
     "CREATE TABLE
     {SCHEMA_NAME}.{TABLE_NAME}
     (
-      ProjectActivitySkey       VARCHAR(20)    NOT NULL,
-      WorkbreakdownId           VARCHAR(20)    NULL,
-      Code                      VARCHAR(20)    NULL,
-      CodeParent                VARCHAR(10)    NULL,
-      CodeType                  VARCHAR(20)    NULL,
-      ActivityDescription       VARCHAR(200)   NULL,
+      ProjectSkey               VARCHAR(10)    NOT NULL,
+      PropertySkey              VARCHAR(10)    NULL,
+      TargetFinishDate          DATETIME2      NULL,
+      TargetStartDate           DATETIME2      NULL,
+      EstimatedPjmFees          DECIMAL(19,2)  NULL,
+      EstimatedBudget           DECIMAL(19,2)  NULL,
+      CharterDate               DATETIME2      NULL,
+      RentableArea              DECIMAL(19,2)  NULL,
+      UsableArea                DECIMAL(19,2)  NULL,
+      ProjectStatus             VARCHAR(20)    NULL,
+      ProjectPhase              VARCHAR(20)    NULL,
+      ReportingHierarchySkey    VARCHAR(10)    NULL,
       BronzeBatchId             BIGINT         NOT NULL,
       BronzeLoadTs              DATETIME2(0)   NOT NULL,
-
-      CONSTRAINT PK_silver_fact_project_activity
-        PRIMARY KEY CLUSTERED ({paste(TARGET_PRIMARY_KEY, collapse = ', ')})
+      CONSTRAINT PK_silver_fact_project PRIMARY KEY CLUSTERED ({paste(TARGET_PRIMARY_KEY, collapse = ', ')})
     );"
   )
 

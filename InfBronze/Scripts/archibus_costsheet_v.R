@@ -14,6 +14,8 @@
 #'
 #' @source CBRE API archibus_costsheet_v entity
 #'
+#' @databaselocation Windfarm
+#'
 #' @load_type Incremental append with hash-based change detection
 #' @grain One row per lease cost-sheet version per bronze load timestamp
 #'

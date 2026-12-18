@@ -7,6 +7,7 @@ REQUIRED_TAGS <- c(
   "title",
   "description",
   "database",
+  "databaselocation",
   "schema",
   "table",
   "source",
@@ -131,14 +132,6 @@ parse_create_table <- function(code) {
 }
 
 # Schema.Table names that follow FROM / JOIN in the code (comments ignored).
-# detect_sources <- function(code) {
-#   code <- code[!grepl("^\\s*#", code)]
-#   txt  <- paste(code, collapse = "\n")
-#   pat  <- "(?i)\\b(?:FROM|JOIN)\\s+([A-Za-z_][A-Za-z0-9_]*\\.[A-Za-z_][A-Za-z0-9_]*)"
-#   hits <- regmatches(txt, gregexpr(pat, txt, perl = TRUE))[[1]]
-#   unique(sub("(?i)^(?:FROM|JOIN)\\s+", "", hits, perl = TRUE))
-# }
-
 detect_sources <- function(code) {
   code <- code[!grepl("^\\s*#", code)]
 
@@ -205,6 +198,40 @@ detect_target <- function(code) {
   )
 }
 
+# Determines if ETL is for Windfarm or Dynamo
+detect_etl_status <- function(code) {
+  pat <- "^\\s*ETL_STATUS\\s*<-\\s*['\"]([^'\"]+)['\"]"
+
+  matches <- regmatches(
+    code,
+    regexec(pat, code)
+  )
+
+  matches <- matches[lengths(matches) == 2L]
+
+  if (!length(matches)) {
+    return(NA_character_)
+  }
+
+  toupper(matches[[1]][2])
+}
+
+get_database_location <- function(etl_status) {
+  locations <- c(
+    TEST = "Windfarm",
+    PROD = "Dynamo"
+  )
+
+  if (
+    is.na(etl_status) ||
+      !etl_status %in% names(locations)
+  ) {
+    return(NA_character_)
+  }
+
+  unname(locations[[etl_status]])
+}
+
 # First whitespace-delimited token of a @source value, and the remaining note.
 split_source <- function(x) {
   tok <- sub("\\s.*$", "", x)
@@ -228,7 +255,8 @@ parse_script <- function(path) {
     meta = hdr$meta,
     columns = parse_create_table(code),
     code_sources = detect_sources(code),
-    code_target = detect_target(code)
+    code_target = detect_target(code),
+    etl_status = detect_etl_status(code)
   )
 }
 
@@ -283,6 +311,39 @@ validate_script <- function(s) {
       if (!is.null(hv) && !is.na(cv) && !identical(tolower(hv), tolower(cv))) {
         add("warn", sprintf("@%s is '%s' but the code sets '%s'", f, hv, cv))
       }
+    }
+
+    # Validate @databaselocation against ETL_STATUS
+    expected_location <- get_database_location(s$etl_status)
+    actual_location <- m$databaselocation
+
+    if (is.na(s$etl_status)) {
+      add(
+        "warn",
+        "ETL_STATUS could not be determined from the script"
+      )
+    } else if (is.na(expected_location)) {
+      add(
+        "warn",
+        sprintf("Unrecognized ETL_STATUS '%s'", s$etl_status)
+      )
+    } else if (
+      !is.null(actual_location) &&
+        nzchar(actual_location) &&
+        !identical(
+          tolower(actual_location),
+          tolower(expected_location)
+        )
+    ) {
+      add(
+        "warn",
+        sprintf(
+          "@databaselocation is '%s' but ETL_STATUS '%s' maps to '%s'",
+          actual_location,
+          s$etl_status,
+          expected_location
+        )
+      )
     }
 
     # Header @source vs. FROM/JOIN in the code (schema.table-style entries only)
