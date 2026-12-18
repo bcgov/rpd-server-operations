@@ -1,157 +1,157 @@
 # For server logging
 # Begin timer
 task_start <- Sys.time()
+etl_error <- NULL
 
-# Set necessary variables
-etl_status <- "PROD"
-sql_server <- if (etl_status == "PROD") {
-  "dynamo.idir.bcgov\\CA_PRD"
-} else {
-  "windfarm.idir.bcgov\\CA_TST"
+# Setup necessary variables ####
+if (is.null(etl_error)) {
+  tryCatch(
+      {
+        etl_status <- "PROD"
+        sql_server <- if (etl_status == "PROD") {
+        "dynamo.idir.bcgov\\CA_PRD"
+        } else {
+        "windfarm.idir.bcgov\\CA_TST"
+        }
+        db_name <- "BuildingIntelligence"
+        schema_name <- "Jira"
+        dashboard_id <- "EMS"
+        target_table <- DBI::Id(schema = schema_name, table = dashboard_id)
+        temp_table <- paste0("#", dashboard_id, "Temp")
+        api_name <- "Jira"
+        script_name <- "PROD_Jira_EMS"
+        dry_run <- FALSE # TRUE = preview only, nothing written to SQL
+      },
+      error = function(e) {
+        log_etl_error(
+          api_name = api_name,
+          script_name = script_name,
+          table_name = dashboard_id,
+          step = "setup_variables",
+          condition = e
+        )
+        etl_error <<- e
+      }
+  )
 }
-db_name <- "BuildingIntelligence"
-schema_name <- "Jira"
-dry_run <- FALSE # TRUE = preview only, nothing written to SQL
 
 # Connect to SQL database
-con <- dbConnect(
-  odbc(),
-  driver = "ODBC Driver 17 for SQL Server",
-  server = sql_server,
-  database = db_name,
-  Trusted_Connection = "Yes"
-)
-
-dashboard_id <- "EMS"
-target_table <- DBI::Id(schema = schema_name, table = dashboard_id)
-temp_table <- paste0("#", dashboard_id, "Temp")
-api_name <- "Jira"
-script_name <- "PROD_Jira_EMS"
+if (is.null(etl_error)) {
+  tryCatch(
+    {
+      con <- dbConnect(
+      odbc(),
+      driver = "ODBC Driver 17 for SQL Server",
+      server = sql_server,
+      database = db_name,
+      Trusted_Connection = "Yes"
+      )
+    },
+    error = function(e) {
+      log_etl_error(
+        api_name = api_name,
+        script_name = script_name,
+        table_name = dashboard_id,
+        step = "database_connection",
+        condition = e
+      )
+      etl_error <<- e
+    }
+  )
+}
 
 # Setup API parameters ####
-expand_opts <- c("names", "fields")
-max_results <- 100
+if (is.null(etl_error)) {
+  tryCatch(
+    {
+      expand_opts <- c("names", "fields")
+      max_results <- 100
+    },
+    error = function(e) {
+      log_etl_error(
+        api_name = api_name,
+        script_name = script_name,
+        table_name = dashboard_id,
+        step = "api_parameter_setup",
+        condition = e
+      )
+      etl_error <<- e
+    }
+  )
+}
 
-# EMS is small, so a dry run (and the first load) can take everything.
-# For the first real load, temporarily hardcode an early date instead of the window.
+# Set ETL Window
 if (dry_run) {
-  start_time <- etl_window$jira_start_time
+  start_time <- "2026-07-01"
 } else {
   start_time <- etl_window$jira_start_time
 }
 
 # Issues Loop ####
-data <- call_jira_api(
-  api_name,
-  script_name,
-  dashboard_id,
-  query_url,
-  expand_opts,
-  max_results,
-  token_string,
-  start_time
-)
+if (is.null(etl_error)) {
+  tryCatch(
+    {
+      data <- call_jira_api(
+    api_name,
+    script_name,
+    dashboard_id,
+    query_url,
+    expand_opts,
+    max_results,
+    token_string,
+    start_time
+    )
 
-if (length(data$issues) == 0) {
-  # API succeeded, nothing to load
-  no_data_msg <- paste0(
-    "No data returned from API for window ",
-    start_time,
-    " to ",
-    format(Sys.time(), tz = "UTC"),
-    " UTC"
+    if (length(data$issues) == 0) {
+      # API succeeded, nothing to load
+      no_data_msg <- paste0(
+        "No data returned from API for window ",
+        start_time,
+        " to ",
+        format(Sys.time(), tz = "UTC"),
+        " UTC"
+      )
+
+      cat(no_data_msg, "— nothing to load. Exiting gracefully.\n")
+
+      log_daily_etl_run(
+        api_name = api_name,
+        script_name = script_name,
+        table_name = dashboard_id,
+        duration = as.numeric(difftime(Sys.time(), task_start, units = "secs")),
+        status = "NO_DATA",
+        message = no_data_msg
+      )
+      cond <- structure(
+        class = c("no_data_condition", "condition"),
+        list(message = no_data_msg)
+      )
+      stop(cond)  }
+    },
+    error = function(e) {
+
+      if (inherits(e, "no_data_condition")) {
+        stop(e)
+      }
+
+      etl_error <<- e
+
+      log_etl_error(
+        api_name = api_name,
+        script_name = script_name,
+        table_name = dashboard_id,
+        step = "api_call",
+        condition = e
+      )
+    }
   )
-
-  cat(no_data_msg, "— nothing to load. Exiting gracefully.\n")
-
-  log_daily_etl_run(
-    api_name = api_name,
-    script_name = script_name,
-    table_name = dashboard_id,
-    duration = as.numeric(difftime(Sys.time(), task_start, units = "secs")),
-    status = "NO_DATA",
-    message = no_data_msg
-  )
-  cond <- structure(
-    class = c("no_data_condition", "condition"),
-    list(message = no_data_msg)
-  )
-  stop(cond)
-}
-
-# Helper functions ####
-parse_jira_dt <- function(x) {
-  as.POSIXct(x, tz = "UTC", format = "%Y-%m-%dT%H:%M:%OS%z")
-}
-
-# Convert Jira's rich-text (Atlassian Document Format) to plain text
-adf_to_text <- function(node) {
-  if (is.null(node)) {
-    return(NA_character_)
-  }
-  if (is.character(node)) {
-    return(paste(node, collapse = ""))
-  }
-  type <- node$type
-  if (is.null(type)) {
-    return("")
-  }
-
-  # Leaf nodes (no children to read)
-  if (identical(type, "text")) {
-    return(node$text %||% "")
-  }
-  if (identical(type, "hardBreak")) {
-    return("\n")
-  }
-  if (identical(type, "mention")) {
-    return(node$attrs$text %||% "")
-  }
-  if (identical(type, "emoji")) {
-    # plain-text name (e.g. ":thumbsup:") rather than the emoji character
-    return(node$attrs$shortName %||% "")
-  }
-  if (identical(type, "status")) {
-    return(node$attrs$text %||% "")
-  }
-  # Smart links: keep the issue key if there is one, otherwise the URL
-  if (type %in% c("inlineCard", "blockCard", "embedCard")) {
-    url <- node$attrs$url %||% ""
-    key <- regmatches(url, regexpr("[A-Z][A-Z0-9]+-[0-9]+", url))
-    return(if (length(key) > 0) key else url)
-  }
-  # Images / files: mark that an attachment was here
-  if (identical(type, "media")) {
-    return(paste0("[", node$attrs$alt %||% "attachment", "]"))
-  }
-
-  # Container nodes: read the children first
-  kids <- purrr::map_chr(node$content %||% list(), adf_to_text)
-
-  # Tables: one line per row, cells separated by " | "
-  if (type %in% c("tableCell", "tableHeader")) {
-    cell <- gsub("\\s*\n\\s*", " ", trimws(paste(kids, collapse = "")))
-    return(paste0(cell, " | "))
-  }
-  if (identical(type, "tableRow")) {
-    return(paste0(sub(" \\| $", "", paste(kids, collapse = "")), "\n"))
-  }
-
-  out <- paste(kids, collapse = "")
-  if (type %in% c("paragraph", "heading", "listItem", "codeBlock")) {
-    out <- paste0(out, "\n")
-  }
-  out
-}
-
-# Rich-text column -> plain text (NA where the field is empty on that issue)
-adf_col <- function(col) {
-  purrr::map_chr(col, \(x) {
-    if (is.list(x)) trimws(adf_to_text(x)) else NA_character_
-  })
 }
 
 # Wrangling ####
+if (!is.null(etl_error)) {
+  stop(etl_error)
+}
+
 tryCatch(
   {
     field_names <- data |>
@@ -188,11 +188,11 @@ tryCatch(
       "FindingStatus"
     )
 
-    for (col in required_cols) {
-      if (!col %in% names(tmp)) {
-        tmp[[col]] <- NA
-      }
-    }
+    tmp <- ensure_columns(
+      tmp,
+      required_cols,
+      value = NA_character_
+    )
 
     Issues <- tmp |>
       select(
@@ -237,9 +237,7 @@ tryCatch(
         ActionDueDate,
         ActionCompletionDate,
         ActionClosedDate
-      )
-
-    Issues <- Issues |>
+      ) |>
       safe_hoist(IssueType, IssueType = "name", .remove = FALSE) |>
       safe_hoist(Parent, ParentKey = "key", .remove = FALSE) |>
       safe_hoist(Status, Status = "name", .remove = FALSE) |>
@@ -305,6 +303,9 @@ tryCatch(
           \(x) as.Date(x, format = "%Y-%m-%d")
         ),
         RefreshDate = Sys.time()
+      ) |>
+      ensure_columns(
+        c("ParentKey", "InfDivision", "InfBranch", "ISO14001Detail")
       ) |>
       select(
         RefreshDate,
@@ -389,70 +390,90 @@ if (dry_run) {
 }
 
 # Start database transaction ####
-full_target <- paste0(schema_name, ".", dashboard_id)
+if (is.null(etl_error)) {
+  tryCatch(
+    {
+      full_target <- paste0(schema_name, ".", dashboard_id)
 
-col_defs <- "
-  RefreshDate                          DATETIME2(3)    NOT NULL,
-  IssueKey                             NVARCHAR(25)    NOT NULL,
-  IssueType                            NVARCHAR(100)   NULL,
-  ParentKey                            NVARCHAR(25)    NULL,
-  Status                               NVARCHAR(100)   NULL,
-  Resolution                           NVARCHAR(100)   NULL,
-  Created                              DATETIME2(3)    NULL,
-  Updated                              DATETIME2(3)    NULL,
-  Resolved                             DATETIME2(3)    NULL,
-  Assignee                             NVARCHAR(100)   NULL,
-  Reporter                             NVARCHAR(100)   NULL,
-  RequestedBy                          NVARCHAR(250)   NULL,
-  Summary                              NVARCHAR(1000)  NULL,
-  Standard                             NVARCHAR(250)   NULL,
-  ISO14001                             NVARCHAR(250)   NULL,
-  ISO14001Detail                       NVARCHAR(250)   NULL,
-  ISO45001                             NVARCHAR(250)   NULL,
-  Division                             NVARCHAR(250)   NULL,
-  InfDivision                          NVARCHAR(250)   NULL,
-  InfBranch                            NVARCHAR(250)   NULL,
-  AssessmentTitle                      NVARCHAR(500)   NULL,
-  AssessmentDate                       DATE            NULL,
-  CategoryAssessment                   NVARCHAR(250)   NULL,
-  FindingTitle                         NVARCHAR(500)   NULL,
-  FindingStatus                        NVARCHAR(250)   NULL,
-  TypeOfFinding                        NVARCHAR(250)   NULL,
-  FindingDescription                   NVARCHAR(MAX)   NULL,
-  FindingRecommendation                NVARCHAR(MAX)   NULL,
-  FindingProgressStatus                NVARCHAR(MAX)   NULL,
-  NeedsRootCauseEvaluation             NVARCHAR(50)    NULL,
-  UnderlyingCause                      NVARCHAR(MAX)   NULL,
-  NeedsEffectivenessReview             NVARCHAR(50)    NULL,
-  ExternalAuditorComments              NVARCHAR(MAX)   NULL,
-  InternalAuditorStatusComments        NVARCHAR(MAX)   NULL,
-  InternalAuditorStatusRecommendation  NVARCHAR(MAX)   NULL,
-  ActionTitle                          NVARCHAR(500)   NULL,
-  TypeOfAction                         NVARCHAR(250)   NULL,
-  ActionStatus                         NVARCHAR(250)   NULL,
-  ActionDescription                    NVARCHAR(MAX)   NULL,
-  ActionProgressStatus                 NVARCHAR(MAX)   NULL,
-  ActionsTaken                         NVARCHAR(MAX)   NULL,
-  ActionDueDate                        DATE            NULL,
-  ActionCompletionDate                 DATE            NULL,
-  ActionClosedDate                     DATE            NULL
-"
+    col_defs <- "
+      RefreshDate                          DATETIME2(3)    NOT NULL,
+      IssueKey                             NVARCHAR(25)    NOT NULL,
+      IssueType                            NVARCHAR(100)   NULL,
+      ParentKey                            NVARCHAR(25)    NULL,
+      Status                               NVARCHAR(100)   NULL,
+      Resolution                           NVARCHAR(100)   NULL,
+      Created                              DATETIME2(3)    NULL,
+      Updated                              DATETIME2(3)    NULL,
+      Resolved                             DATETIME2(3)    NULL,
+      Assignee                             NVARCHAR(100)   NULL,
+      Reporter                             NVARCHAR(100)   NULL,
+      RequestedBy                          NVARCHAR(250)   NULL,
+      Summary                              NVARCHAR(1000)  NULL,
+      Standard                             NVARCHAR(250)   NULL,
+      ISO14001                             NVARCHAR(250)   NULL,
+      ISO14001Detail                       NVARCHAR(250)   NULL,
+      ISO45001                             NVARCHAR(250)   NULL,
+      Division                             NVARCHAR(250)   NULL,
+      InfDivision                          NVARCHAR(250)   NULL,
+      InfBranch                            NVARCHAR(250)   NULL,
+      AssessmentTitle                      NVARCHAR(500)   NULL,
+      AssessmentDate                       DATE            NULL,
+      CategoryAssessment                   NVARCHAR(250)   NULL,
+      FindingTitle                         NVARCHAR(500)   NULL,
+      FindingStatus                        NVARCHAR(250)   NULL,
+      TypeOfFinding                        NVARCHAR(250)   NULL,
+      FindingDescription                   NVARCHAR(MAX)   NULL,
+      FindingRecommendation                NVARCHAR(MAX)   NULL,
+      FindingProgressStatus                NVARCHAR(MAX)   NULL,
+      NeedsRootCauseEvaluation             NVARCHAR(50)    NULL,
+      UnderlyingCause                      NVARCHAR(MAX)   NULL,
+      NeedsEffectivenessReview             NVARCHAR(50)    NULL,
+      ExternalAuditorComments              NVARCHAR(MAX)   NULL,
+      InternalAuditorStatusComments        NVARCHAR(MAX)   NULL,
+      InternalAuditorStatusRecommendation  NVARCHAR(MAX)   NULL,
+      ActionTitle                          NVARCHAR(500)   NULL,
+      TypeOfAction                         NVARCHAR(250)   NULL,
+      ActionStatus                         NVARCHAR(250)   NULL,
+      ActionDescription                    NVARCHAR(MAX)   NULL,
+      ActionProgressStatus                 NVARCHAR(MAX)   NULL,
+      ActionsTaken                         NVARCHAR(MAX)   NULL,
+      ActionDueDate                        DATE            NULL,
+      ActionCompletionDate                 DATE            NULL,
+      ActionClosedDate                     DATE            NULL
+    "
 
-if (!dbExistsTable(con, target_table)) {
-  dbExecute(con, paste0("CREATE TABLE ", full_target, " (", col_defs, ");"))
+    if (!dbExistsTable(con, target_table)) {
+      dbExecute(con, paste0("CREATE TABLE ", full_target, " (", col_defs, ");"))
+    }
+    },
+
+    error = function(e) {
+      log_etl_error(
+        api_name = api_name,
+        script_name = script_name,
+        table_name = dashboard_id,
+        step = "error_writing_to_database",
+        condition = e
+      )
+      etl_error <<- e
+    }
+  )
 }
 
-etl_error <- NULL
-
 # Control database transaction to ensure all steps done together or not at all
-dbBegin(con)
+if (is.null(etl_error)) {
 
-# Begin error handling and rollback of transaction on failure
-tryCatch(
-  {
-    if (dbExistsTable(con, temp_table)) {
-      dbRemoveTable(con, temp_table)
-    }
+  transaction_started <- FALSE
+
+  # Begin error handling and rollback of transaction on failure
+  tryCatch(
+    {
+      dbBegin(con)
+      transaction_started <- TRUE
+
+      if (dbExistsTable(con, temp_table)) {
+        dbRemoveTable(con, temp_table)
+      }
 
     # Create temp table to hold new data
     dbExecute(con, paste0("CREATE TABLE ", temp_table, " (", col_defs, ");"))
@@ -530,6 +551,7 @@ tryCatch(
 
     # Complete the transaction
     dbCommit(con)
+    transaction_started <- FALSE
 
     # Hoist counts to outer scope for logging
     n_updated <<- n_updated
@@ -537,19 +559,37 @@ tryCatch(
 
     cat(
       script_name,
-      " ETL complete — updated:",
+      " ETL complete - updated:",
       n_updated,
       "| inserted:",
       n_inserted,
       "\n"
     )
-    # rollback transaction on fail, completion of error handling
-  },
-  error = function(e) {
-    dbRollback(con)
-    etl_error <<- e
-  }
-)
+    },
+    error = function(e) {
+
+      # Preserve the original error
+      etl_error <<- e
+
+      # Roll back only if a transaction was started
+      if (transaction_started) {
+        try(dbRollback(con), silent = TRUE)
+      }
+
+      # Log the failure without masking the original error
+      try(
+        log_etl_error(
+          api_name = api_name,
+          script_name = script_name,
+          table_name = dashboard_id,
+          step = "database_transaction",
+          condition = e
+        ),
+        silent = TRUE
+      )
+    }
+  )
+}
 
 task_end <- Sys.time()
 task_duration <- interval(task_start, task_end) / dseconds()
