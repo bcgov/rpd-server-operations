@@ -1,6 +1,7 @@
 # For server logging
 # Begin timer
 task_start <- Sys.time()
+etl_error <- NULL
 
 # Setup necessary variables
 ETL_STATUS <- "TEST"
@@ -44,7 +45,8 @@ credential <- keyring::key_get(service = "GraphAPI", username = appId)
 current_date <- as.POSIXct(Sys.Date(), tz = "UTC")
 
 # Set proxy environment variable
-Sys.setenv(HTTPS_PROXY = "142.34.229.249:8080")
+apply_proxy_env_if_needed()
+# Sys.setenv(HTTPS_PROXY = "142.34.229.249:8080")
 
 token <- AzureAuth::get_azure_token(
   resource = "https://graph.microsoft.com",
@@ -113,7 +115,7 @@ EXCLUDED_FROM_HASH <- c(
 )
 
 # dbRemoveTable(con, TARGET_TABLE)
-if (!dbExistsTable(con, TARGET_TABLE)) {
+if (is.null(etl_error) && !dbExistsTable(con, TARGET_TABLE)) {
   sql <- glue::glue(
     "CREATE TABLE
     {SCHEMA_NAME}.{TABLE_NAME}
@@ -133,8 +135,6 @@ if (!dbExistsTable(con, TARGET_TABLE)) {
 
   dbExecute(con, sql)
 }
-
-etl_error <- NULL
 
 # Hash and Classify Data ####
 tryCatch(

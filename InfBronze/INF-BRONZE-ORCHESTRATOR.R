@@ -80,12 +80,13 @@ scripts <- c(
 )
 
 # For scripts that grab from emails on a certain day of the week
-if (weekdays(Sys.Date()) == "Wednesday"){
+if (weekdays(Sys.Date()) == "Wednesday") {
   scripts <- c(
     scripts,
     "InfBronze/Scripts/archibus_budget.R",
     "InfBronze/Scripts/archibus_invoice.R",
-    "InfBronze/Scripts/archibus_reorg_to.R")
+    "InfBronze/Scripts/archibus_reorg_to.R"
+  )
 }
 
 # -- Per-script result tracking --
