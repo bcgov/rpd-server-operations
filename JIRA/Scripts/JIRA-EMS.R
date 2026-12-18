@@ -60,26 +60,6 @@ if (is.null(etl_error)) {
   )
 }
 
-# Setup API parameters ####
-if (is.null(etl_error)) {
-  tryCatch(
-    {
-      expand_opts <- c("names", "fields")
-      max_results <- 100
-    },
-    error = function(e) {
-      log_etl_error(
-        api_name = api_name,
-        script_name = script_name,
-        table_name = dashboard_id,
-        step = "api_parameter_setup",
-        condition = e
-      )
-      etl_error <<- e
-    }
-  )
-}
-
 # Set ETL Window
 if (dry_run) {
   start_time <- "2026-07-01"
@@ -91,16 +71,20 @@ if (dry_run) {
 if (is.null(etl_error)) {
   tryCatch(
     {
+      # Setup API parameters
+      expand_opts <- c("names", "fields")
+      max_results <- 100
+
       data <- call_jira_api(
-    api_name,
-    script_name,
-    dashboard_id,
-    query_url,
-    expand_opts,
-    max_results,
-    token_string,
-    start_time
-    )
+      api_name,
+      script_name,
+      dashboard_id,
+      query_url,
+      expand_opts,
+      max_results,
+      token_string,
+      start_time
+      )
 
     if (length(data$issues) == 0) {
       # API succeeded, nothing to load
@@ -148,13 +132,10 @@ if (is.null(etl_error)) {
 }
 
 # Wrangling ####
-if (!is.null(etl_error)) {
-  stop(etl_error)
-}
-
-tryCatch(
-  {
-    field_names <- data |>
+if (is.null(etl_error)) {
+  tryCatch(
+    {
+      field_names <- data |>
       purrr::pluck("names") |>
       tibble::enframe() |>
       safe_hoist(value, Value = 1L) |>
@@ -172,14 +153,6 @@ tryCatch(
       select(-c(row_name, row_count)) |>
       tibble::deframe()
 
-    tmp <- data |>
-      purrr::pluck("issues") |>
-      tibble::enframe() |>
-      tidyr::unnest_wider(value) |>
-      tidyr::unnest_wider(fields) |>
-      plyr::rename(field_names) |>
-      rename_with(~ gsub(" ", "", .))
-
     required_cols <- c(
       "Parent",
       "TypeofFinding",
@@ -188,11 +161,14 @@ tryCatch(
       "FindingStatus"
     )
 
-    tmp <- ensure_columns(
-      tmp,
-      required_cols,
-      value = NA_character_
-    )
+    tmp <- data |>
+      purrr::pluck("issues") |>
+      tibble::enframe() |>
+      tidyr::unnest_wider(value) |>
+      tidyr::unnest_wider(fields) |>
+      plyr::rename(field_names) |>
+      rename_with(~ gsub(" ", "", .)) |>
+      ensure_columns(required_cols, value = NA_character_)
 
     Issues <- tmp |>
       select(
@@ -353,24 +329,27 @@ tryCatch(
         ActionCompletionDate,
         ActionClosedDate
       )
-  },
-  error = function(e) {
-    log_daily_etl_run(
-      api_name = api_name,
-      script_name = script_name,
-      table_name = dashboard_id,
-      status = "FAILURE",
-      message = paste0(
-        "Data wrangling failure: ",
-        substr(conditionMessage(e), 1, 500)
+    },
+    error = function(e) {
+      etl_error <<- e
+
+      try(
+        log_etl_error(
+          api_name = api_name,
+          script_name = script_name,
+          table_name = dashboard_id,
+          step = "data_wrangling",
+          condition = e
+        ),
+        silent = TRUE
       )
-    )
-    stop(e) # rethrow so Task Scheduler/Nagios still flags it
-  }
-)
+    }
+  )
+}
+
 
 # Dry run preview ####
-if (dry_run) {
+if (dry_run && is.null(etl_error)) {
   cat("DRY RUN:", nrow(Issues), "rows,", ncol(Issues), "columns\n")
   str(Issues)
   View(Issues)
