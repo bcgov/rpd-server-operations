@@ -13,13 +13,13 @@ test <- bronze_data |>
 colnames(bronze_data)
 
 
-CBRE_TABLE_NAME <- "dim_project_role_vw"
+CBRE_TABLE_NAME <- "pjm_dim_contact"
 
 # Query API
 chunk_1 <- call_cbre_api(
   CBRE_TABLE_NAME,
   start_time = "2010-06-01T00:00:00Z",
-  end_time = "2026-12-12T00:00:00Z"
+  end_time = "2026-12-18T00:00:00Z"
 )
 
 reg_data <- chunk_1$data

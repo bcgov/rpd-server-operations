@@ -230,9 +230,6 @@ if (!dbExistsTable(con, TARGET_TABLE)) {
 }
 
 # Database Transaction ####
-etl_start_time <- Sys.time()
-
-etl_error <- NULL
 # Control database transaction to ensure all steps done together or not at all
 dbBegin(con)
 
@@ -319,7 +316,7 @@ tryCatch(
 
     # Complete the transaction
     dbCommit(con)
-    n_inserted <<- n_inserted
+
     cat("ETL complete — inserted:", n_inserted, "\n")
     # rollback transaction on fail, completion of error handling
   },
@@ -328,6 +325,10 @@ tryCatch(
     stop(e)
   }
 )
+
+if (exists("con", inherits = FALSE) && DBI::dbIsValid(con)) {
+  DBI::dbDisconnect(con)
+}
 
 task_end <- Sys.time()
 task_duration <- interval(task_start, task_end) / dseconds()

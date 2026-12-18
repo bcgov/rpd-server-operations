@@ -646,7 +646,6 @@ if (is.null(etl_error)) {
         status = "COMPLETE"
       )
 
-      n_inserted <<- n_inserted
       cat("ETL complete — inserted:", n_inserted, "\n")
 
       # rollback transaction on failure

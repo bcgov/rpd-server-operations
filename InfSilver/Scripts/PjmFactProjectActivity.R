@@ -189,9 +189,6 @@ data <- bronze_data |>
     BudgetApproved = as.double(budget_approved_total_value),
     BudgetEstimated = as.double(budget_estimated_total_value),
     BudgetContractApproved = as.double(budget_contract_approved_total_value),
-    PaidAmount = as.double(paid_amount),
-    RetainedAmount = as.double(retained_amount),
-    InvoicedAmount = as.double(invoiced_amount),
     FinalCostAnticipated = as.double(anticipated_final_cost),
     BronzeBatchId = as.numeric(bronze_batch_id),
     BronzeLoadTs = as.POSIXct(bronze_load_ts, tz = "UTC"),
@@ -208,14 +205,12 @@ if (!dbExistsTable(con, TARGET_TABLE)) {
       ProjectActivitySkey        VARCHAR(10)    NOT NULL,
       ProjectSkey                VARCHAR(10)    NOT NULL,
       RecordType                 VARCHAR(10)    NULL,
-
       BalanceToComplete          DECIMAL(19,2)  NULL,
       AwardedAmount              DECIMAL(19,2)  NULL,
       Paid                       DECIMAL(19,2)  NULL,
       Retained                   DECIMAL(19,2)  NULL,
       Invoiced                   DECIMAL(19,2)  NULL,
       PayablesRemaining          DECIMAL(19,2)  NULL,
-
       CostProjectedChanges       DECIMAL(19,2)  NULL,
       CostPendingChanges         DECIMAL(19,2)  NULL,
       CostPendingCommitments     DECIMAL(19,2)  NULL,
@@ -223,21 +218,14 @@ if (!dbExistsTable(con, TARGET_TABLE)) {
       CostApprovedChanges        DECIMAL(19,2)  NULL,
       CostOriginal               DECIMAL(19,2)  NULL,
       CostEstimated              DECIMAL(19,2)  NULL,
-
       BudgetApprovedChanges      DECIMAL(19,2)  NULL,
       BudgetApprovedAdjustment   DECIMAL(19,2)  NULL,
       BudgetApproved             DECIMAL(19,2)  NULL,
       BudgetEstimated            DECIMAL(19,2)  NULL,
       BudgetContractApproved     DECIMAL(19,2)  NULL,
-
-      PaidAmount                 DECIMAL(19,2)  NULL,
-      RetainedAmount             DECIMAL(19,2)  NULL,
-      InvoicedAmount             DECIMAL(19,2)  NULL,
       FinalCostAnticipated       DECIMAL(19,2)  NULL,
-
       BronzeBatchId             BIGINT         NOT NULL,
       BronzeLoadTs              DATETIME2(0)   NOT NULL,
-
       CONSTRAINT PK_silver_fact_project_activity
         PRIMARY KEY CLUSTERED ({paste(TARGET_PRIMARY_KEY, collapse = ', ')})
     );"

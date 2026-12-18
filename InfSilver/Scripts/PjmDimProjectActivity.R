@@ -159,7 +159,7 @@ if (!dbExistsTable(con, TARGET_TABLE)) {
       BronzeBatchId             BIGINT         NOT NULL,
       BronzeLoadTs              DATETIME2(0)   NOT NULL,
 
-      CONSTRAINT PK_silver_fact_project_activity
+      CONSTRAINT PK_silver_dim_project_activity
         PRIMARY KEY CLUSTERED ({paste(TARGET_PRIMARY_KEY, collapse = ', ')})
     );"
   )

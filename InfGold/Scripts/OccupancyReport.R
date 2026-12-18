@@ -1,3 +1,61 @@
+#' @title Occupancy Report
+#'
+#' @description
+#' Produces a consolidated room occupancy and allocation reporting dataset
+#' from Archibus room assignment information.
+#'
+#' The report combines building, floor, room, lease, division, and department
+#' attributes with allocated room area and room classification information.
+#' Division and department identifiers are replaced with descriptive names
+#' to support operational reporting and occupancy analysis.
+#'
+#' @database BuildingIntelligence
+#' @schema InfGold
+#' @table OccupancyReport
+#'
+#' @databaselocation Windfarm
+#'
+#' @source InfSilver.ArchibusRoomPct Room occupancy and allocation assignments
+#' @source InfSilver.ArchibusDivision Division reference information
+#' @source InfSilver.ArchibusDepartment Department reference information
+#'
+#' @load_type Full refresh
+#' @grain One row per retained room occupancy assignment
+#'
+#' @filters Only room assignments with RoomStatus Active or VBR are included
+#' @filters Only room assignments with PoBCStatus Active are included
+#' @filters Only divisions with DivisionStatus A are included in the division lookup
+#' @filters Department records are not filtered by department status
+#'
+#' @consumers Occupancy and space allocation reporting
+#'
+#' @column RefreshDate Timestamp when the dataset was refreshed
+#' @column BuildingId Building identifier
+#' @column FloorId Floor identifier
+#' @column RoomId Room identifier
+#' @column RoomArea Allocated room area
+#' @column DivisionName Name of the assigned division
+#' @column DepartmentName Name of the assigned department
+#' @column LeaseId Associated lease identifier
+#' @column RoomType Room type classification
+#' @column RoomCategory Room category classification
+#' @column RoomStatus Room occupancy status
+#'
+#' @notes
+#' The dataset represents room occupancy assignments rather than a unique
+#' inventory of physical rooms. Multiple assignments may therefore exist
+#' for the same building, floor, and room combination.
+#'
+#' Division and department descriptions are joined from the Silver reference
+#' tables using their corresponding identifiers.
+#'
+#' Each run creates a temporary staging table and replaces the target data
+#' within a database transaction. Failed transactions are rolled back to
+#' preserve the previously published dataset.
+#'
+#' @owner David Rattray
+#' @last_reviewed 2026-12-18
+
 # For server logging
 # Begin timer
 task_start <- Sys.time()
@@ -85,7 +143,7 @@ if (is.null(etl_error)) {
 
       query <- dbSendQuery(
         con,
-        "SELECT BuildingId, FloorId, RoomId, RoomArea, LeaseId, DivisionId, DepartmentId, RoomCategory, RoomStatus, PoBCStatus
+        "SELECT BuildingId, FloorId, RoomId, RoomArea, LeaseId, DivisionId, DepartmentId, RoomType, RoomCategory, RoomStatus, PoBCStatus
                      FROM InfSilver.ArchibusRoomPct WHERE RoomStatus IN ('Active', 'VBR') AND PoBCStatus = 'Active'"
       )
       RoomAllocatedData <- dbFetch(query, n = -1)
@@ -171,6 +229,7 @@ col_defs <- "
   DivisionName         NVARCHAR(150)   NULL,
   DepartmentName       NVARCHAR(150)   NULL,
   LeaseId              NVARCHAR(35)    NULL,
+  RoomType             NVARCHAR(25)    NULL,
   RoomCategory         NVARCHAR(25)    NULL,
   RoomStatus           NVARCHAR(25)    NULL
 "
@@ -266,7 +325,6 @@ if (is.null(etl_error)) {
         status = "COMPLETE"
       )
 
-      n_inserted <<- n_inserted
       cat("ETL complete — inserted:", n_inserted, "\n")
     },
     error = function(e) {
