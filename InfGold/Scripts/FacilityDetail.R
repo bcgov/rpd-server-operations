@@ -69,38 +69,22 @@ task_start <- Sys.time()
 etl_error <- NULL
 
 # Setup necessary variables ####
-if (is.null(etl_error)) {
-  tryCatch(
-    {
-      ETL_STATUS <- "TEST"
-      SQL_SERVER <- if (ETL_STATUS == "PROD") {
-        "dynamo.idir.bcgov\\CA_PRD"
-      } else {
-        "windfarm.idir.bcgov\\CA_TST"
-      }
-      DB_NAME <- "BuildingIntelligence"
-      SCHEMA_NAME <- "InfGold"
-      TABLE_NAME <- "FacilityDetail"
-      TEMP_TABLE <- paste0("#", TABLE_NAME, "Temp")
-      TARGET_TABLE <- DBI::Id(schema = SCHEMA_NAME, table = TABLE_NAME)
-      SCRIPT_NAME <- "FacilityDetail"
-      API_NAME <- "BC Geocoder"
-
-      options(scipen = 999)
-      options(digits = 7)
-    },
-    error = function(e) {
-      log_etl_error(
-        api_name = API_NAME,
-        script_name = SCRIPT_NAME,
-        table_name = TABLE_NAME,
-        step = "setup_variables",
-        condition = e
-      )
-      etl_error <<- e
-    }
-  )
+ETL_STATUS <- "TEST"
+SQL_SERVER <- if (ETL_STATUS == "PROD") {
+  "dynamo.idir.bcgov\\CA_PRD"
+} else {
+  "windfarm.idir.bcgov\\CA_TST"
 }
+DB_NAME <- "BuildingIntelligence"
+SCHEMA_NAME <- "InfGold"
+TABLE_NAME <- "FacilityDetail"
+TEMP_TABLE <- paste0("#", TABLE_NAME, "Temp")
+TARGET_TABLE <- DBI::Id(schema = SCHEMA_NAME, table = TABLE_NAME)
+SCRIPT_NAME <- "FacilityDetail"
+API_NAME <- "BC Geocoder"
+
+options(scipen = 999)
+options(digits = 7)
 
 # Connect to SQL database ####
 if (is.null(etl_error)) {
