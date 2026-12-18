@@ -16,6 +16,7 @@ layers:
     description: >
       Reporting tables built from the Silver layer and consumed by Power BI.
     run_order:
+      - ActivityCodeReport
       - FacilityDetail
       - OccupancyReport
       - ORG2000
