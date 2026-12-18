@@ -1,37 +1,65 @@
 # For server logging
 # Begin timer
 task_start <- Sys.time()
+etl_error <- NULL
 
 # Set necessary variables
-etl_status <- "PROD"
-sql_server <- if (etl_status == "PROD") {
-  "dynamo.idir.bcgov\\CA_PRD"
-} else {
-  "windfarm.idir.bcgov\\CA_TST"
+if (is.null(etl_error)) {
+  tryCatch(
+    {
+      etl_status <- "PROD"
+      sql_server <- if (etl_status == "PROD") {
+        "dynamo.idir.bcgov\\CA_PRD"
+      } else {
+        "windfarm.idir.bcgov\\CA_TST"
+      }
+      db_name <- "BuildingIntelligence"
+      schema_name <- "Jira"
+      dashboard_id <- "IMS"
+      api_name <- "Jira"
+      script_name <- "PROD_Jira_IMS"
+      target_table <- DBI::Id(schema = schema_name, table = dashboard_id)
+      temp_table <- paste0("#", dashboard_id, "Temp")
+      dry_run <- FALSE # TRUE = preview only, nothing written to SQL
+      options(scipen = 999)
+    },
+    error = function(e) {
+      log_etl_error(
+        api_name = api_name,
+        script_name = script_name,
+        table_name = dashboard_id,
+        step = "setup_variables",
+        condition = e
+      )
+      etl_error <<- e
+    }
+  )
 }
-db_name <- "BuildingIntelligence"
-schema_name <- "Jira"
-dry_run <- FALSE # TRUE = preview only, nothing written to SQL
-options(scipen = 999)
 
 # Connect to SQL database
-con <- dbConnect(
-  odbc(),
-  driver = "ODBC Driver 17 for SQL Server",
-  server = sql_server,
-  database = db_name,
-  Trusted_Connection = "Yes"
-)
-
-dashboard_id <- "IMS"
-target_table <- DBI::Id(schema = schema_name, table = dashboard_id)
-temp_table <- paste0("#", dashboard_id, "Temp")
-api_name <- "Jira"
-script_name <- "PROD_Jira_IMS"
-
-# Setup API parameters ####
-expand_opts = c("names", "fields")
-max_results = 100
+if (is.null(etl_error)) {
+  tryCatch(
+    {
+      con <- dbConnect(
+      odbc(),
+      driver = "ODBC Driver 17 for SQL Server",
+      server = sql_server,
+      database = db_name,
+      Trusted_Connection = "Yes"
+      )
+    },
+    error = function(e) {
+      log_etl_error(
+        api_name = api_name,
+        script_name = script_name,
+        table_name = dashboard_id,
+        step = "database_connection",
+        condition = e
+      )
+      etl_error <<- e
+    }
+  )
+}
 
 # Make start_time conditional on dry_run
 if (dry_run) {
@@ -41,121 +69,149 @@ if (dry_run) {
 }
 
 # Issues Loop ####
-data <- call_jira_api(
-  api_name,
-  script_name,
-  dashboard_id,
-  query_url,
-  expand_opts,
-  max_results,
-  token_string,
-  start_time
-)
+if (is.null(etl_error)) {
+  tryCatch(
+    {
+      expand_opts <- c("names", "fields")
+      max_results <- 100
 
-if (length(data$issues) == 0) {
-  # API succeeded, nothing to load
-  no_data_msg <- paste0(
-    "No data returned from API for window ",
-    etl_window$jira_start_time,
-    " to ",
-    format(Sys.time(), tz = "UTC"),
-    " UTC"
-  )
+      data <- call_jira_api(
+      api_name,
+      script_name,
+      dashboard_id,
+      query_url,
+      expand_opts,
+      max_results,
+      token_string,
+      start_time
+      )
 
-  cat(no_data_msg, "— nothing to load. Exiting gracefully.\n")
+      if (length(data$issues) == 0) {
+        # API succeeded, nothing to load
+        no_data_msg <- paste0(
+          "No data returned from API for window ",
+          etl_window$jira_start_time,
+          " to ",
+          format(Sys.time(), tz = "UTC"),
+          " UTC"
+        )
 
-  log_daily_etl_run(
-    api_name = api_name,
-    script_name = script_name,
-    table_name = dashboard_id,
-    duration = as.numeric(difftime(Sys.time(), task_start, units = "secs")),
-    status = "NO_DATA",
-    message = no_data_msg
+        cat(no_data_msg, "— nothing to load. Exiting gracefully.\n")
+
+        log_daily_etl_run(
+          api_name = api_name,
+          script_name = script_name,
+          table_name = dashboard_id,
+          duration = as.numeric(difftime(Sys.time(), task_start, units = "secs")),
+          status = "NO_DATA",
+          message = no_data_msg
+        )
+        cond <- structure(
+          class = c("no_data_condition", "condition"),
+          list(message = no_data_msg)
+        )
+        stop(cond) }
+      },
+      error = function(e) {
+
+        if (inherits(e, "no_data_condition")) {
+          stop(e)
+        }
+
+        etl_error <<- e
+
+        log_etl_error(
+          api_name = api_name,
+          script_name = script_name,
+          table_name = dashboard_id,
+          step = "api_call",
+          condition = e
+        )
+    }
   )
-  cond <- structure(
-    class = c("no_data_condition", "condition"),
-    list(message = no_data_msg)
-  )
-  stop(cond)
 }
 
-names <- data |>
-  purrr::pluck("names") |>
-  tibble::enframe() |>
-  safe_hoist(value, Value = 1L) |>
-  group_by(Value) |>
-  mutate(row_name = row_number(), row_count = n()) |>
-  mutate(
-    Value = case_when(
-      row_count > 1 ~ paste0(Value, "-", row_name),
-      .default = Value
-    )
-  ) |>
-  select(-c(row_name, row_count)) |>
-  tibble::deframe()
+# Wrangling ####
+if (is.null(etl_error)) {
+  tryCatch(
+    {
+      field_names <- data |>
+    purrr::pluck("names") |>
+    tibble::enframe() |>
+    safe_hoist(value, Value = 1L) |>
+    group_by(Value) |>
+    mutate(row_name = row_number(), row_count = n()) |>
+    mutate(
+      Value = case_when(
+        row_count > 1 ~ paste0(Value, "-", row_name),
+        .default = Value
+      )
+    ) |>
+    select(-c(row_name, row_count)) |>
+    tibble::deframe()
 
-Issues <- data |>
-  purrr::pluck("issues") |>
-  tibble::enframe() |>
-  tidyr::unnest_wider(value) |>
-  tidyr::unnest_wider(fields) |>
-  plyr::rename(names) |>
-  rename_with(~ gsub(" ", "", .)) |>
-  select(
-    Assignee,
-    IssueKey = key,
-    IssueType,
-    RequestType,
-    Resolution,
-    Reporter,
-    Created,
-    Updated,
-    Resolved,
-    Duedate,
-    Status,
-    StatusCategory = Statuscategory,
-    StatusCategoryChanged = Statuscategorychanged,
-    InterfaceType,
-    InfTeam = `INFDivision/Branch`,
-    KahuaRef = `KahuaReference#`,
-    RequestParticipants = Requestparticipants,
-    Urgency,
-    PONumber,
-    InvoiceNumber,
-    Comment,
-    Labels,
-    Summary
-  ) |>
-  safe_hoist(InterfaceType, InterfaceType = "value", .remove = FALSE) |>
-  filter(InterfaceType %in% c("D10", "D11")) |>
-  safe_hoist(Assignee, Assignee = "displayName", .remove = FALSE) |>
-  safe_hoist(IssueType, IssueType = "name", .remove = FALSE) |>
-  safe_hoist(
-    RequestType,
-    RequestType = list("requestType", "name"),
-    .remove = FALSE
-  ) |>
-  safe_hoist(Resolution, Resolution = "name", .remove = FALSE) |>
-  safe_hoist(Reporter, Reporter = "displayName", .remove = FALSE) |>
-  safe_hoist(StatusCategory, StatusCategory = "name", .remove = FALSE) |>
-  safe_hoist(Status, Status = "name", .remove = FALSE) |>
-  safe_hoist(InfTeam, InfDivision = "value", .remove = FALSE) |>
-  safe_hoist(InfTeam, InfBranch = c("child", "value"), .remove = FALSE) |>
-  safe_hoist(Urgency, Urgency = "value", .remove = FALSE) |>
-  safe_hoist_all(
-    RequestParticipants,
-    RequestParticipants = list("displayName"),
-    .remove = FALSE
-  ) |>
-  # Labels are plain strings, so safe_hoist_all can't read them
-  mutate(
-    Labels = purrr::map_chr(Labels, \(x) {
-      n <- unlist(x)
-      if (length(n) == 0) NA_character_ else paste(n, collapse = "; ")
-    })
-  ) |>
-  select(-c(InfTeam)) |>
-  ensure_columns(c("InfDivision", "InfBranch"))
+  Issues <- data |>
+    purrr::pluck("issues") |>
+    tibble::enframe() |>
+    tidyr::unnest_wider(value) |>
+    tidyr::unnest_wider(fields) |>
+    plyr::rename(field_names) |>
+    rename_with(~ gsub(" ", "", .)) |>
+    select(
+      Assignee,
+      IssueKey = key,
+      IssueType,
+      RequestType,
+      Resolution,
+      Reporter,
+      Created,
+      Updated,
+      Resolved,
+      Duedate,
+      Status,
+      StatusCategory = Statuscategory,
+      StatusCategoryChanged = Statuscategorychanged,
+      InterfaceType,
+      InfTeam = `INFDivision/Branch`,
+      KahuaRef = `KahuaReference#`,
+      RequestParticipants = Requestparticipants,
+      Urgency,
+      PONumber,
+      InvoiceNumber,
+      Comment,
+      Labels,
+      Summary
+    ) |>
+    safe_hoist(InterfaceType, InterfaceType = "value", .remove = FALSE) |>
+    filter(InterfaceType %in% c("D10", "D11")) |>
+    safe_hoist(Assignee, Assignee = "displayName", .remove = FALSE) |>
+    safe_hoist(IssueType, IssueType = "name", .remove = FALSE) |>
+    safe_hoist(
+      RequestType,
+      RequestType = list("requestType", "name"),
+      .remove = FALSE
+    ) |>
+    safe_hoist(Resolution, Resolution = "name", .remove = FALSE) |>
+    safe_hoist(Reporter, Reporter = "displayName", .remove = FALSE) |>
+    safe_hoist(StatusCategory, StatusCategory = "name", .remove = FALSE) |>
+    safe_hoist(Status, Status = "name", .remove = FALSE) |>
+    safe_hoist(InfTeam, InfDivision = "value", .remove = FALSE) |>
+    safe_hoist(InfTeam, InfBranch = c("child", "value"), .remove = FALSE) |>
+    safe_hoist(Urgency, Urgency = "value", .remove = FALSE) |>
+    safe_hoist_all(
+      RequestParticipants,
+      RequestParticipants = list("displayName"),
+      .remove = FALSE
+    ) |>
+    # Labels are plain strings, so safe_hoist_all can't read them
+    mutate(
+      Labels = purrr::map_chr(Labels, \(x) {
+        n <- unlist(x)
+        if (length(n) == 0) NA_character_ else paste(n, collapse = "; ")
+      })
+    ) |>
+    select(-c(InfTeam)) |>
+    ensure_columns(c("InfDivision", "InfBranch"))
 
 linked_issues <- purrr::map_dfr(
   data$issues,
@@ -196,71 +252,6 @@ linked_issues <- purrr::map_dfr(
     )
   }
 )
-
-
-# Helper functions ####
-parse_jira_dt <- function(x) {
-  as.POSIXct(x, tz = "UTC", format = "%Y-%m-%dT%H:%M:%OS%z")
-}
-
-# Convert Jira's rich-text (Atlassian Document Format) comment body to plain text
-adf_to_text <- function(node) {
-  if (is.null(node)) {
-    return(NA_character_)
-  }
-  if (is.character(node)) {
-    return(paste(node, collapse = ""))
-  }
-  type <- node$type
-  if (is.null(type)) {
-    return("")
-  }
-
-  # Leaf nodes (no children to read)
-  if (identical(type, "text")) {
-    return(node$text %||% "")
-  }
-  if (identical(type, "hardBreak")) {
-    return("\n")
-  }
-  if (identical(type, "mention")) {
-    return(node$attrs$text %||% "")
-  }
-  if (identical(type, "emoji")) {
-    return(node$attrs$text %||% node$attrs$shortName %||% "")
-  }
-  if (identical(type, "status")) {
-    return(node$attrs$text %||% "")
-  }
-  # Smart links: keep the issue key if there is one, otherwise the URL
-  if (type %in% c("inlineCard", "blockCard", "embedCard")) {
-    url <- node$attrs$url %||% ""
-    key <- regmatches(url, regexpr("[A-Z][A-Z0-9]+-[0-9]+", url))
-    return(if (length(key) > 0) key else url)
-  }
-  # Images / files: mark that an attachment was here
-  if (identical(type, "media")) {
-    return(paste0("[", node$attrs$alt %||% "attachment", "]"))
-  }
-
-  # Container nodes: read the children first
-  kids <- purrr::map_chr(node$content %||% list(), adf_to_text)
-
-  # Tables: one line per row, cells separated by " | "
-  if (type %in% c("tableCell", "tableHeader")) {
-    cell <- gsub("\\s*\n\\s*", " ", trimws(paste(kids, collapse = "")))
-    return(paste0(cell, " | "))
-  }
-  if (identical(type, "tableRow")) {
-    return(paste0(sub(" \\| $", "", paste(kids, collapse = "")), "\n"))
-  }
-
-  out <- paste(kids, collapse = "")
-  if (type %in% c("paragraph", "heading", "listItem", "codeBlock")) {
-    out <- paste0(out, "\n")
-  }
-  out
-}
 
 # issues   must have: IssueKey, Assignee, Created, Resolved
 # comments must have: IssueKey, Author, Created, IsPublic
@@ -450,26 +441,27 @@ Issues <- Issues |>
     \(x) round(x, 2)## Remove scientific notation
   ))
 
-tryCatch(
-  {
-    Issues <- Issues |> mutate(RefreshDate = Sys.time(), .before = everything())
-  },
-  error = function(e) {
-    log_daily_etl_run(
+Issues <- Issues |>
+  mutate(RefreshDate = Sys.time(), .before = everything())
+    },
+error = function(e) {
+  etl_error <<- e
+
+  try(
+    log_etl_error(
       api_name = api_name,
       script_name = script_name,
       table_name = dashboard_id,
-      status = "FAILURE",
-      message = paste0(
-        "Issues assignment failure: ",
-        substr(conditionMessage(e), 1, 500)
-      )
-    )
-    stop(e) # rethrow so Task Scheduler/Nagios still flags it
-  }
-)
+      step = "data_wrangling",
+      condition = e
+    ),
+    silent = TRUE
+  )
+}
+  )
+}
 
-if (dry_run) {
+if (dry_run && is.null(etl_error)) {
   cat("DRY RUN:", nrow(Issues), "rows,", ncol(Issues), "columns\n")
   str(Issues)
   print(head(Issues, 20))
@@ -482,59 +474,68 @@ if (dry_run) {
   stop("Dry run finished. Nothing was written to the database.")
 }
 
-# Start database transaction ####
-full_target <- paste0(schema_name, ".", dashboard_id)
+# Database table setup ####
+if (is.null(etl_error)) {
+  tryCatch(
+    {
+      full_target <- paste0(schema_name, ".", dashboard_id)
 
-col_defs <- "
-  RefreshDate            DATETIME2(3)    NOT NULL,
-  IssueKey               NVARCHAR(20)    NOT NULL,
-  IssueType              NVARCHAR(100)   NULL,
-  RequestType            NVARCHAR(100)   NULL,
-  Status                 NVARCHAR(100)   NULL,
-  StatusCategory         NVARCHAR(100)   NULL,
-  StatusCategoryChanged  DATETIME2(3)    NULL,
-  Created                DATETIME2(3)    NULL,
-  Updated                DATETIME2(3)    NULL,
-  Resolved               DATETIME2(3)    NULL,
-  Duedate                DATE            NULL,
-  Assignee               NVARCHAR(100)   NULL,
-  Reporter               NVARCHAR(100)   NULL,
-  RequestParticipants    NVARCHAR(1000)  NULL,
-  Resolution             NVARCHAR(100)   NULL,
-  InterfaceType          NVARCHAR(50)    NULL,
-  InfDivision            NVARCHAR(100)   NULL,
-  InfBranch              NVARCHAR(100)   NULL,
-  KahuaRef               NVARCHAR(100)   NULL,
-  Urgency                NVARCHAR(100)   NULL,
-  PONumber               NVARCHAR(100)   NULL,
-  InvoiceNumber          NVARCHAR(100)   NULL,
-  Labels                 NVARCHAR(1000)  NULL,
-  Summary                NVARCHAR(1000)  NULL,
-  TimeToCompletion       DECIMAL(18,7)   NULL,
-  FirstRespTeam_Days      DECIMAL(18,7)   NULL,
-  FirstRespExternal_Days  DECIMAL(18,7)   NULL,
-  WaitingOnTeam_Days      DECIMAL(18,7)   NULL,
-  WaitingOnExternal_Days  DECIMAL(18,7)   NULL
-"
 
-if (!dbExistsTable(con, target_table)) {
-  dbExecute(con, paste0("CREATE TABLE ", full_target, " (", col_defs, ");"))
-}
+  col_defs <- "
+    RefreshDate            DATETIME2(3)    NOT NULL,
+    IssueKey               NVARCHAR(20)    NOT NULL,
+    IssueType              NVARCHAR(100)   NULL,
+    RequestType            NVARCHAR(100)   NULL,
+    Status                 NVARCHAR(100)   NULL,
+    StatusCategory         NVARCHAR(100)   NULL,
+    StatusCategoryChanged  DATETIME2(3)    NULL,
+    Created                DATETIME2(3)    NULL,
+    Updated                DATETIME2(3)    NULL,
+    Resolved               DATETIME2(3)    NULL,
+    Duedate                DATE            NULL,
+    Assignee               NVARCHAR(100)   NULL,
+    Reporter               NVARCHAR(100)   NULL,
+    RequestParticipants    NVARCHAR(1000)  NULL,
+    Resolution             NVARCHAR(100)   NULL,
+    InterfaceType          NVARCHAR(50)    NULL,
+    InfDivision            NVARCHAR(100)   NULL,
+    InfBranch              NVARCHAR(100)   NULL,
+    KahuaRef               NVARCHAR(100)   NULL,
+    Urgency                NVARCHAR(100)   NULL,
+    PONumber               NVARCHAR(100)   NULL,
+    InvoiceNumber          NVARCHAR(100)   NULL,
+    Labels                 NVARCHAR(1000)  NULL,
+    Summary                NVARCHAR(1000)  NULL,
+    TimeToCompletion       DECIMAL(18,7)   NULL,
+    FirstRespTeam_Days      DECIMAL(18,7)   NULL,
+    FirstRespExternal_Days  DECIMAL(18,7)   NULL,
+    WaitingOnTeam_Days      DECIMAL(18,7)   NULL,
+    WaitingOnExternal_Days  DECIMAL(18,7)   NULL
+  "
 
-# ---- Linked Issues table setup ----
+  if (!dbExistsTable(con, target_table)) {
+    dbExecute(con, paste0("CREATE TABLE ", full_target, " (", col_defs, ");"))
+  }
 
-linked_issues_table <- paste0(dashboard_id, "_LinkedIssues")
-target_table2 <- DBI::Id(schema = schema_name, table = linked_issues_table)
-full_linked_issues <- paste0(schema_name, ".", linked_issues_table)
-temp_linked_issues <- paste0("#", linked_issues_table, "Temp")
+  # ---- Linked Issues table setup ----
 
-linked_issues <- linked_issues |>
-  mutate(
-    RefreshDate = Sys.time(),
-    .before = everything()
+  linked_issues_table <- paste0(dashboard_id, "_LinkedIssues")
+  target_table2 <- DBI::Id(schema = schema_name, table = linked_issues_table)
+  full_linked_issues <- paste0(schema_name, ".", linked_issues_table)
+  temp_linked_issues <- paste0("#", linked_issues_table, "Temp")
+
+  linked_issues <- ensure_columns(
+    linked_issues,
+    c("IssueKey", "LinkType", "Direction", "RelatedIssueKey")
   )
 
-linked_issues_col_defs <- "
+  linked_issues <- linked_issues |>
+    mutate(
+      RefreshDate = Sys.time(),
+      .before = everything()
+    )
+
+  linked_issues_col_defs <- "
 
  RefreshDate DATETIME2(3) NOT NULL,
  IssueKey NVARCHAR(20) NOT NULL,
@@ -544,62 +545,85 @@ linked_issues_col_defs <- "
 
 "
 
-if (!dbExistsTable(con, target_table2)) {
+  if (!dbExistsTable(con, target_table2)) {
 
-  dbExecute(
-    con,
-    paste0(
-      "CREATE TABLE ",
-      full_linked_issues,
-      " (",
-      linked_issues_col_defs,
-      ");"
+    dbExecute(
+      con,
+      paste0(
+        "CREATE TABLE ",
+        full_linked_issues,
+        " (",
+        linked_issues_col_defs,
+        ");"
+      )
     )
-  )
 
+  }
+
+  # ---- Comments table setup ----
+  comments_table <- "IMS_Comments"
+  full_comments <- paste0(schema_name, ".", comments_table)
+  temp_comments <- paste0("#", comments_table, "Temp")
+
+  comment_col_defs <- "
+    RefreshDate   DATETIME2(3)   NOT NULL,
+    CommentID     NVARCHAR(20)   NOT NULL,
+    IssueKey      NVARCHAR(20)   NOT NULL,
+    Author        NVARCHAR(100)  NULL,
+    Created       DATETIME2(3)   NULL,
+    Updated       DATETIME2(3)   NULL,
+    IsPublic      BIT            NULL,
+    CommentBody   NVARCHAR(MAX)  NULL
+  "
+
+  if (
+    !dbExistsTable(con, DBI::Id(schema = schema_name, table = comments_table))
+  ) {
+    dbExecute(
+      con,
+      paste0(
+        "CREATE TABLE ",
+        full_comments,
+        " (",
+        comment_col_defs,
+        ", CONSTRAINT PK_",
+        comments_table,
+        " PRIMARY KEY (CommentID));"
+      )
+    )
+  }
+
+    },
+  error = function(e) {
+    etl_error <<- e
+
+    try(
+      log_etl_error(
+        api_name = api_name,
+        script_name = script_name,
+        table_name = dashboard_id,
+        step = "database_table_setup",
+        condition = e
+      ),
+      silent = TRUE
+    )
+  }
+  )
 }
 
-# ---- Comments table setup ----
-comments_table <- "IMS_Comments"
-full_comments <- paste0(schema_name, ".", comments_table)
-temp_comments <- paste0("#", comments_table, "Temp")
+# Control database transaction to ensure all steps succeed together
+if (is.null(etl_error)) {
 
-comment_col_defs <- "
-  RefreshDate   DATETIME2(3)   NOT NULL,
-  CommentID     NVARCHAR(20)   NOT NULL,
-  IssueKey      NVARCHAR(20)   NOT NULL,
-  Author        NVARCHAR(100)  NULL,
-  Created       DATETIME2(3)   NULL,
-  Updated       DATETIME2(3)   NULL,
-  IsPublic      BIT            NULL,
-  CommentBody   NVARCHAR(MAX)  NULL
-"
+  transaction_started <- FALSE
 
-if (
-  !dbExistsTable(con, DBI::Id(schema = schema_name, table = comments_table))
-) {
-  dbExecute(
-    con,
-    paste0(
-      "CREATE TABLE ",
-      full_comments,
-      " (",
-      comment_col_defs,
-      ", CONSTRAINT PK_",
-      comments_table,
-      " PRIMARY KEY (CommentID));"
-    )
-  )
-}
+  tryCatch(
+    {
+      dbBegin(con)
+      transaction_started <- TRUE
 
-etl_error <- NULL
-dbBegin(con)
-
-tryCatch(
-  {
-    if (dbExistsTable(con, temp_table)) {
-      dbRemoveTable(con, temp_table)
-    }
+      if (dbExistsTable(con, temp_table)) {
+        dbRemoveTable(con, temp_table)
+      }
 
     dbExecute(con, paste0("CREATE TABLE ", temp_table, " (", col_defs, ");"))
 
@@ -809,6 +833,7 @@ tryCatch(
 
     # Complete the transaction
     dbCommit(con)
+    transaction_started <- FALSE
 
     # Hoist counts to outer scope for logging
     n_updated <<- n_updated
@@ -816,13 +841,13 @@ tryCatch(
 
     cat(
       script_name,
-      " ETL complete — updated:",
+      " ETL complete - updated:",
       n_updated,
       "| inserted:",
       n_inserted,
-      "| links updated",
+      "| links updated:",
       n_links_updated,
-      "| links inserted",
+      "| links inserted:",
       n_links_inserted,
       "| comments updated:",
       n_comments_updated,
@@ -832,10 +857,29 @@ tryCatch(
     )
   },
   error = function(e) {
-    dbRollback(con)
+
+    # Preserve the original error
     etl_error <<- e
+
+    # Roll back only if the transaction started
+    if (transaction_started) {
+      try(dbRollback(con), silent = TRUE)
+    }
+
+    # Log the failure
+    try(
+      log_etl_error(
+        api_name = api_name,
+        script_name = script_name,
+        table_name = dashboard_id,
+        step = "database_transaction",
+        condition = e
+      ),
+      silent = TRUE
+    )
   }
 )
+}
 
 task_end <- Sys.time()
 task_duration <- interval(task_start, task_end) / dseconds()
