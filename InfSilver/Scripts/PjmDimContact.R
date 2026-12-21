@@ -1,69 +1,64 @@
-#' @title PJM Project Fact
+#' @title PJM Contact Dimension
 #'
 #' @description
-#' Loads the current project fact dataset from InfBronze.pjm_fact_project into
-#' the Silver layer. The script selects the latest version of each project
+#' Loads the current contact dimension dataset from InfBronze.pjm_dim_contact
+#' into the Silver layer. The script selects the latest version of each contact
 #' record, applies business-friendly naming and data-type conversions, and
-#' publishes a current-state project dataset for reporting and analytical
+#' publishes a current-state contact dataset for reporting and analytical
 #' consumption.
 #'
 #' @database BuildingIntelligence
 #' @schema InfSilver
-#' @table FactProject
+#' @table PjmDimContact
 #'
-#' @source InfBronze.pjm_fact_project
+#' @source InfBronze.pjm_dim_contact
+#'
+#' @databaselocation Windfarm
 #'
 #' @load_type Full refresh from latest Bronze records
-#' @grain One row per project
+#' @grain One row per contact
 #'
 #' @filters Only the most recent Bronze record version is retained for each
-#'   project identifier
-#' @filters Records are excluded if no current version exists in Bronze
+#' contact surrogate key
 #'
-#' @consumers TODO
+#' @consumers InfGold.ActivityCodeReport
 #'
-#' @column ProjectSkey Project surrogate key
-#' @column PropertySkey Associated property surrogate key
-#' @column TargetFinishDate Planned project completion date
-#' @column TargetStartDate Planned project start date
-#' @column EstimatedPjmFees Estimated project management fees
-#' @column EstimatedBudget Estimated project budget
-#' @column CharterDate Project charter date
-#' @column RentableArea Associated rentable area
-#' @column UsableArea Associated usable area
-#' @column ProjectStatus Current project status
-#' @column ProjectPhase Current project phase
-#' @column ReportingHierarchySkey Reporting hierarchy surrogate key
+#' @column ContactSkey Contact surrogate key
+#' @column ContactId Source contact identifier
+#' @column EmailId Contact email identifier
+#' @column FirstName Contact first name
+#' @column LastName Contact last name
+#' @column CompanyName Associated company name
+#' @column JobTitle Contact job title
 #' @column BronzeBatchId Source Bronze batch identifier
 #' @column BronzeLoadTs Timestamp of the Bronze record version selected
 #'
 #' @notes
-#' Data is sourced from InfBronze.pjm_fact_project.
+#' Data is sourced from InfBronze.pjm_dim_contact.
 #'
-#' This table represents the current-state project fact dataset and provides
-#' project-level budget, fee, schedule, property, and status information for
-#' downstream reporting and analytical consumption.
+#' This table represents the current-state contact dimension and provides
+#' contact identification, company affiliation, and job title information
+#' for downstream project management reporting.
 #'
 #' Technical source-system attribute names are transformed into
-#' business-oriented field names and key financial, area, and date fields are
-#' converted to analytical data types.
+#' business-oriented field names and converted to the appropriate
+#' analytical data types.
 #'
-#' Historical project versions are retained in the Bronze layer. Only the
-#' most recent version of each project record is published to Silver.
+#' Historical contact versions are retained in the Bronze layer. Only the
+#' most recent version of each contact record is published to Silver.
 #'
-#' This dataset serves as the central project-level fact table for project
-#' management reporting and is expected to join with project activity,
-#' project role, contact, client, and reporting hierarchy dimensions.
+#' ContactSkey is the primary key and can be used to associate contacts
+#' with project roles through PjmFactProjectRole.
 #'
 #' @owner David Rattray
-#' @last_reviewed 2026-12-04
+#' @last_reviewed 2026-12-15
 
 # For server logging
 # Begin timer
 task_start <- Sys.time()
 
 # Setup necessary variables
-ETL_STATUS <- "DEV"
+ETL_STATUS <- "TEST"
 SQL_SERVER <- if (ETL_STATUS == "PROD") {
   "dynamo.idir.bcgov\\CA_PRD"
 } else {
@@ -71,11 +66,11 @@ SQL_SERVER <- if (ETL_STATUS == "PROD") {
 }
 DB_NAME <- "BuildingIntelligence"
 SCHEMA_NAME <- "InfSilver"
-TABLE_NAME <- "FactProject"
+TABLE_NAME <- "PjmDimContact"
 SOURCE_SCHEMA <- "InfBronze"
-SOURCE_TABLE <- "pjm_fact_project"
-SOURCE_PRIMARY_KEY <- c("project_skey")
-TARGET_PRIMARY_KEY <- c("ProjectSkey")
+SOURCE_TABLE <- "pjm_dim_contact"
+SOURCE_PRIMARY_KEY <- c("contact_skey")
+TARGET_PRIMARY_KEY <- c("ContactSkey")
 TARGET_TABLE <- DBI::Id(schema = SCHEMA_NAME, table = TABLE_NAME)
 TEMP_TABLE <- paste0("#", TABLE_NAME, "Temp")
 API_NAME <- "CBRE"
@@ -98,9 +93,6 @@ con <- dbConnect(
 )
 
 # Query Datasets ####
-# query <- dbSendQuery(con, "SELECT * FROM InfBronze.pjm_fact_project")
-# bronze_data <- dbFetch(query, n = -1)
-# dbClearResult(query)
 pk_cols <- paste(SOURCE_PRIMARY_KEY, collapse = ", ")
 query <- dbSendQuery(
   con,
@@ -110,19 +102,12 @@ query <- dbSendQuery(
     FROM (
       SELECT
       {pk_cols},
-      project_duration,
-      property_skey,
-      target_finish_date,
-      target_start_date,
-      estimated_pjm_fees,
-      estimated_budget,
-      charter_date,
-      rentable_area,
-      usable_area,
-      project_status,
-      project_phase,
-      project_contingency_percent,
-      reporting_hierarchy_skey,
+      contact_id,
+      email_id,
+      first_name,
+      last_name,
+      company_name,
+      job_title,
       row_hash,
       bronze_batch_id,
       bronze_load_ts,
@@ -142,30 +127,13 @@ data <- bronze_data |>
   select(-c(rn)) |>
   # mutate(across(everything(), trimws)) |> # I haven't noticed any need to trim whitespace but maybe need at some point
   mutate(
-    ProjectSkey = as.character(project_skey),
-    PropertySkey = as.character(property_skey),
-    TargetFinishDate = as.POSIXct(
-      target_finish_date,
-      format = "%Y-%m-%dT%H:%M:%OSZ",
-      tz = "UTC"
-    ),
-    TargetStartDate = as.POSIXct(
-      target_start_date,
-      format = "%Y-%m-%dT%H:%M:%OSZ",
-      tz = "UTC"
-    ),
-    EstimatedPjmFees = as.double(estimated_pjm_fees),
-    EstimatedBudget = as.double(estimated_budget),
-    CharterDate = as.POSIXct(
-      charter_date,
-      format = "%Y-%m-%dT%H:%M:%OSZ",
-      tz = "UTC"
-    ),
-    RentableArea = as.double(rentable_area),
-    UsableArea = as.double(usable_area),
-    ProjectStatus = project_status,
-    ProjectPhase = project_phase,
-    ReportingHierarchySkey = as.character(reporting_hierarchy_skey),
+    ContactSkey = as.character(contact_skey),
+    ContactId = as.character(contact_id),
+    EmailId = as.character(email_id),
+    FirstName = as.character(first_name),
+    LastName = as.character(last_name),
+    CompanyName = as.character(company_name),
+    JobTitle = as.character(job_title),
     BronzeBatchId = as.numeric(bronze_batch_id),
     BronzeLoadTs = as.POSIXct(bronze_load_ts, tz = "UTC"),
     .keep = "none",
@@ -178,21 +146,16 @@ if (!dbExistsTable(con, TARGET_TABLE)) {
     "CREATE TABLE
     {SCHEMA_NAME}.{TABLE_NAME}
     (
-      ProjectSkey               VARCHAR(10)    NOT NULL,
-      PropertySkey              VARCHAR(10)    NULL,
-      TargetFinishDate          DATETIME2      NULL,
-      TargetStartDate           DATETIME2      NULL,
-      EstimatedPjmFees          DECIMAL(19,2)  NULL,
-      EstimatedBudget           DECIMAL(19,2)  NULL,
-      CharterDate               DATETIME2      NULL,
-      RentableArea              DECIMAL(19,2)  NULL,
-      UsableArea                DECIMAL(19,2)  NULL,
-      ProjectStatus             VARCHAR(20)    NULL,
-      ProjectPhase              VARCHAR(20)    NULL,
-      ReportingHierarchySkey    VARCHAR(10)    NULL,
+      ContactSkey               VARCHAR(15)    NOT NULL,
+      ContactId                 VARCHAR(15)    NULL,
+      EmailId                   VARCHAR(100)   NULL,
+      FirstName                 VARCHAR(50)    NULL,
+      LastName                  VARCHAR(50)    NULL,
+      CompanyName               VARCHAR(100)   NULL,
+      JobTitle                  VARCHAR(150)   NULL,
       BronzeBatchId             BIGINT         NOT NULL,
       BronzeLoadTs              DATETIME2(0)   NOT NULL,
-      CONSTRAINT PK_silver_fact_project PRIMARY KEY CLUSTERED ({paste(TARGET_PRIMARY_KEY, collapse = ', ')})
+      CONSTRAINT PK_silver_dim_contact PRIMARY KEY CLUSTERED ({paste(TARGET_PRIMARY_KEY, collapse = ', ')})
     );"
   )
 

@@ -1,18 +1,20 @@
-#' @title PJM Project Activity
+#' @title PJM Project Activity Dimension
 #'
 #' @description
-#' Loads the current project activity fact dataset from
-#' InfBronze.pjm_fact_project_activity into the Silver layer. The script
+#' Loads the current project activity dimension dataset from
+#' InfBronze.pjm_dim_project_activity into the Silver layer. The script
 #' selects the latest version of each project activity record, applies
 #' business-friendly naming and data-type conversions, and publishes a
-#' current-state project financial activity dataset for reporting and
+#' current-state project activity reference dataset for reporting and
 #' analytical consumption.
 #'
 #' @database BuildingIntelligence
 #' @schema InfSilver
-#' @table FactProjectActivity
+#' @table PjmDimProjectActivity
 #'
-#' @source InfBronze.pjm_fact_project_activity
+#' @source InfBronze.pjm_dim_project_activity
+#'
+#' @databaselocation Windfarm
 #'
 #' @load_type Full refresh from latest Bronze records
 #' @grain One row per project activity
@@ -21,52 +23,35 @@
 #'   project activity identifier
 #' @filters Records are excluded if no current version exists in Bronze
 #'
-#' @consumers TODO
+#' @consumers InfGold.ActivityCodeReport
 #'
 #' @column ProjectActivitySkey Project activity surrogate key
-#' @column ProjectSkey Associated project surrogate key
-#' @column RecordType Project activity record classification
-#' @column BalanceToComplete Remaining balance required to complete work
-#' @column AwardedAmount Awarded contract amount
-#' @column Paid Amount paid
-#' @column Retained Amount retained
-#' @column Invoiced Amount invoiced
-#' @column PayablesRemaining Remaining unpaid commitments
-#' @column CostProjectedChanges Projected change costs
-#' @column CostPendingChanges Pending change costs
-#' @column CostPendingCommitments Pending commitment costs
-#' @column CostApproved Approved costs
-#' @column CostApprovedChanges Approved change costs
-#' @column CostOriginal Original project cost
-#' @column CostEstimated Current estimated cost
-#' @column BudgetApprovedChanges Approved budget changes
-#' @column BudgetApprovedAdjustment Approved budget adjustments
-#' @column BudgetApproved Approved budget amount
-#' @column BudgetEstimated Estimated budget amount
-#' @column BudgetContractApproved Approved contract budget amount
-#' @column PaidAmount Total paid amount
-#' @column RetainedAmount Total retained amount
-#' @column InvoicedAmount Total invoiced amount
-#' @column FinalCostAnticipated Anticipated final project cost
+#' @column WorkbreakdownId Work breakdown structure identifier
+#' @column Code Activity code
+#' @column CodeParent Parent activity code
+#' @column CodeType Activity code classification
+#' @column ActivityDescription Activity description
 #' @column BronzeBatchId Source Bronze batch identifier
 #' @column BronzeLoadTs Timestamp of the Bronze record version selected
 #'
 #' @notes
-#' Data is sourced from InfBronze.pjm_fact_project_activity.
+#' Data is sourced from InfBronze.pjm_dim_project_activity.
 #'
-#' This table represents the current-state project activity and financial
-#' metrics associated with project management activities.
+#' This table represents the current-state project activity reference
+#' hierarchy used to classify and organize project financial and operational
+#' activity records.
 #'
 #' Technical source-system attribute names are transformed into
-#' business-oriented field names and financial measures are converted to
-#' analytical numeric data types.
+#' business-oriented field names and published in a reporting-friendly
+#' structure.
 #'
 #' Historical project activity versions are retained in the Bronze layer.
 #' Only the most recent version of each project activity record is published
 #' to Silver.
 #'
-#' The dataset contains project budget, commitment, invoicing, payment, and
-#' cost-tracking measures used by downstream project reporting and analysis.
+#' The dataset provides activity codes, parent-child relationships, and work
+#' breakdown structure identifiers used by downstream project reporting,
+#' budgeting, forecasting, and cost analysis processes.
 #'
 #' @owner David Rattray
 #' @last_reviewed 2026-12-04
@@ -76,7 +61,7 @@
 task_start <- Sys.time()
 
 # Setup necessary variables
-ETL_STATUS <- "DEV"
+ETL_STATUS <- "TEST"
 SQL_SERVER <- if (ETL_STATUS == "PROD") {
   "dynamo.idir.bcgov\\CA_PRD"
 } else {
@@ -84,9 +69,9 @@ SQL_SERVER <- if (ETL_STATUS == "PROD") {
 }
 DB_NAME <- "BuildingIntelligence"
 SCHEMA_NAME <- "InfSilver"
-TABLE_NAME <- "FactProjectActivity"
+TABLE_NAME <- "PjmDimProjectActivity"
 SOURCE_SCHEMA <- "InfBronze"
-SOURCE_TABLE <- "pjm_fact_project_activity"
+SOURCE_TABLE <- "pjm_dim_project_activity"
 SOURCE_PRIMARY_KEY <- c("project_activity_skey")
 TARGET_PRIMARY_KEY <- c("ProjectActivitySkey")
 TARGET_TABLE <- DBI::Id(schema = SCHEMA_NAME, table = TABLE_NAME)
@@ -111,6 +96,9 @@ con <- dbConnect(
 )
 
 # Query Datasets ####
+# query <- dbSendQuery(con, "SELECT * FROM InfBronze.pjm_dim_project_activity")
+# bronze_data <- dbFetch(query, n = -1)
+# dbClearResult(query)
 pk_cols <- paste(SOURCE_PRIMARY_KEY, collapse = ", ")
 query <- dbSendQuery(
   con,
@@ -120,31 +108,11 @@ query <- dbSendQuery(
     FROM (
       SELECT
       {pk_cols},
-      record_type,
-      balance_to_complete,
-      awarded_amount,
-      paid,
-      retained,
-      invoiced,
-      payables_remaining_total_value,
-      cost_projected_changes_total_value,
-      cost_pending_changes_total_value,
-      cost_pending_commitments_total_value,
-      cost_approved_total_value,
-      cost_approved_changes_total_value,
-      cost_original_total_value,
-      cost_estimated_total_value,
-      budget_approved_changes_total_value,
-      budget_approved_adjustment_total_value,
-      budget_approved_total_value,
-      budget_estimated_total_value,
-      project_skey,
-      budget_contract_approved_total_value,
-      paid_amount,
-      retained_amount,
-      invoiced_amount,
-      budget_adjustments_total_value,
-      anticipated_final_cost,
+      workbreakdown_id,
+      code,
+      activity_desc,
+      code_parent,
+      code_type,
       row_hash,
       bronze_batch_id,
       bronze_load_ts,
@@ -165,32 +133,11 @@ data <- bronze_data |>
   # mutate(across(everything(), trimws)) |> # I haven't noticed any need to trim whitespace but maybe need at some point
   mutate(
     ProjectActivitySkey = as.character(project_activity_skey),
-    ProjectSkey = as.character(project_skey),
-    RecordType = record_type,
-    BalanceToComplete = as.double(balance_to_complete),
-    AwardedAmount = as.double(awarded_amount),
-    Paid = as.double(paid),
-    Retained = as.double(retained),
-    Invoiced = as.double(invoiced),
-    PayablesRemaining = as.double(payables_remaining_total_value),
-    CostProjectedChanges = as.double(cost_projected_changes_total_value),
-    CostPendingChanges = as.double(cost_pending_changes_total_value),
-    CostPendingCommitments = as.double(cost_pending_commitments_total_value),
-    CostApproved = as.double(cost_approved_total_value),
-    CostApprovedChanges = as.double(cost_approved_changes_total_value),
-    CostOriginal = as.double(cost_original_total_value),
-    CostEstimated = as.double(cost_estimated_total_value),
-    BudgetApprovedChanges = as.double(budget_approved_changes_total_value),
-    BudgetApprovedAdjustment = as.double(
-      budget_approved_adjustment_total_value
-    ),
-    BudgetApproved = as.double(budget_approved_total_value),
-    BudgetEstimated = as.double(budget_estimated_total_value),
-    BudgetContractApproved = as.double(budget_contract_approved_total_value),
-    PaidAmount = as.double(paid_amount),
-    RetainedAmount = as.double(retained_amount),
-    InvoicedAmount = as.double(invoiced_amount),
-    FinalCostAnticipated = as.double(anticipated_final_cost),
+    WorkbreakdownId = as.character(workbreakdown_id),
+    Code = code,
+    CodeParent = code_parent,
+    CodeType = code_type,
+    ActivityDescription = activity_desc,
     BronzeBatchId = as.numeric(bronze_batch_id),
     BronzeLoadTs = as.POSIXct(bronze_load_ts, tz = "UTC"),
     .keep = "none",
@@ -203,40 +150,16 @@ if (!dbExistsTable(con, TARGET_TABLE)) {
     "CREATE TABLE
     {SCHEMA_NAME}.{TABLE_NAME}
     (
-      ProjectActivitySkey        VARCHAR(10)    NOT NULL,
-      ProjectSkey                VARCHAR(10)    NOT NULL,
-      RecordType                 VARCHAR(10)    NULL,
-
-      BalanceToComplete          DECIMAL(19,2)  NULL,
-      AwardedAmount              DECIMAL(19,2)  NULL,
-      Paid                       DECIMAL(19,2)  NULL,
-      Retained                   DECIMAL(19,2)  NULL,
-      Invoiced                   DECIMAL(19,2)  NULL,
-      PayablesRemaining          DECIMAL(19,2)  NULL,
-
-      CostProjectedChanges       DECIMAL(19,2)  NULL,
-      CostPendingChanges         DECIMAL(19,2)  NULL,
-      CostPendingCommitments     DECIMAL(19,2)  NULL,
-      CostApproved               DECIMAL(19,2)  NULL,
-      CostApprovedChanges        DECIMAL(19,2)  NULL,
-      CostOriginal               DECIMAL(19,2)  NULL,
-      CostEstimated              DECIMAL(19,2)  NULL,
-
-      BudgetApprovedChanges      DECIMAL(19,2)  NULL,
-      BudgetApprovedAdjustment   DECIMAL(19,2)  NULL,
-      BudgetApproved             DECIMAL(19,2)  NULL,
-      BudgetEstimated            DECIMAL(19,2)  NULL,
-      BudgetContractApproved     DECIMAL(19,2)  NULL,
-
-      PaidAmount                 DECIMAL(19,2)  NULL,
-      RetainedAmount             DECIMAL(19,2)  NULL,
-      InvoicedAmount             DECIMAL(19,2)  NULL,
-      FinalCostAnticipated       DECIMAL(19,2)  NULL,
-
+      ProjectActivitySkey       VARCHAR(20)    NOT NULL,
+      WorkbreakdownId           VARCHAR(20)    NULL,
+      Code                      VARCHAR(20)    NULL,
+      CodeParent                VARCHAR(10)    NULL,
+      CodeType                  VARCHAR(20)    NULL,
+      ActivityDescription       VARCHAR(200)   NULL,
       BronzeBatchId             BIGINT         NOT NULL,
       BronzeLoadTs              DATETIME2(0)   NOT NULL,
 
-      CONSTRAINT PK_silver_fact_project_activity
+      CONSTRAINT PK_silver_dim_project_activity
         PRIMARY KEY CLUSTERED ({paste(TARGET_PRIMARY_KEY, collapse = ', ')})
     );"
   )

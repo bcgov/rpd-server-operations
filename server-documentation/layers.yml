@@ -16,7 +16,9 @@ layers:
     description: >
       Reporting tables built from the Silver layer and consumed by Power BI.
     run_order:
+      - ActivityCodeReport
       - FacilityDetail
+      - OccupancyReport
       - ORG2000
       - SpaceAllocation
 
@@ -36,6 +38,13 @@ layers:
       - ArchibusProperty
       - ArchibusRoom
       - ArchibusRoomPct
+      - PjmDimContact
+      - PjmDimProject
+      - PjmDimProjectActivity
+      - PjmDimProjectRole
+      - PjmFactProject
+      - PjmFactProjectActivity
+      - PjmFactProjectRole
 
   - name: InfBronze
     title: Bronze layer
