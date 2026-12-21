@@ -94,44 +94,18 @@ results <- vector("list", length(scripts))
 names(results) <- scripts
 
 for (script in scripts) {
-  script_start <- Sys.time()
   script_path <- here::here(script)
 
-  tryCatch(
-    {
-      source(script_path)
-      results[[script]] <- list(
-        status = "SUCCESS",
-        duration = as.numeric(difftime(
-          Sys.time(),
-          script_start,
-          units = "secs"
-        ))
-      )
-    },
-    no_data_condition = function(e) {
-      results[[script]] <<- list(
-        status = "NO_DATA",
-        duration = as.numeric(difftime(
-          Sys.time(),
-          script_start,
-          units = "secs"
-        )),
-        message = conditionMessage(e)
-      )
-    },
-    error = function(e) {
-      results[[script]] <<- list(
-        status = "ERROR",
-        duration = as.numeric(difftime(
-          Sys.time(),
-          script_start,
-          units = "secs"
-        )),
-        message = conditionMessage(e)
-      )
-    }
+  results[[script]] <- run_etl_script(
+    script_path,
+    "INF-BRONZE-ORCHESTRATOR",
+    log_performance = TRUE,
+    print_console = FALSE
   )
+
+  if (results[[script]]$status == "ERROR") {
+    cat("Error:", results[[script]]$message, "\n")
+  }
 }
 
 # -- Rollup --

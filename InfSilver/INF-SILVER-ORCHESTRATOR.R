@@ -60,7 +60,14 @@ scripts <- c(
   "InfSilver/Scripts/ArchibusLease.R",
   "InfSilver/Scripts/ArchibusProperty.R",
   "InfSilver/Scripts/ArchibusRoom.R",
-  "InfSilver/Scripts/ArchibusRoomPct.R"
+  "InfSilver/Scripts/ArchibusRoomPct.R",
+  "InfSilver/Scripts/PjmDimContact.R",
+  "InfSilver/Scripts/PjmDimProject.R",
+  "InfSilver/Scripts/PjmDimProjectActivity.R",
+  "InfSilver/Scripts/PjmDimProjectRole.R",
+  "InfSilver/Scripts/PjmFactProject.R",
+  "InfSilver/Scripts/PjmFactProjectActivity.R",
+  "InfSilver/Scripts/PjmFactProjectRole.R"
 )
 
 # -- Per-script result tracking --
@@ -68,33 +75,18 @@ results <- vector("list", length(scripts))
 names(results) <- scripts
 
 for (script in scripts) {
-  script_start <- Sys.time()
   script_path <- here::here(script)
 
-  tryCatch(
-    {
-      source(script_path)
-      results[[script]] <- list(
-        status = "SUCCESS",
-        duration = as.numeric(difftime(
-          Sys.time(),
-          script_start,
-          units = "secs"
-        ))
-      )
-    },
-    error = function(e) {
-      results[[script]] <<- list(
-        status = "ERROR",
-        duration = as.numeric(difftime(
-          Sys.time(),
-          script_start,
-          units = "secs"
-        )),
-        message = conditionMessage(e)
-      )
-    }
+  results[[script]] <- run_etl_script(
+    script_path,
+    "INF-SILVER-ORCHESTRATOR",
+    log_performance = TRUE,
+    print_console = TRUE
   )
+
+  if (results[[script]]$status == "ERROR") {
+    cat("Error:", results[[script]]$message, "\n")
+  }
 }
 
 # -- Rollup --

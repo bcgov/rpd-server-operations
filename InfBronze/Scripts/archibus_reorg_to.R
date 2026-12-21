@@ -26,16 +26,32 @@ SCRIPT_NAME <- if (ETL_STATUS == "PROD") {
 }
 BATCH_ID <- as.numeric(format(task_start, "%Y%m%d%H%M%S", tz = "UTC"))
 AUDIT_TABLE <- DBI::Id(schema = "ServerLogs", table = SCHEMA_NAME)
+CHECK_MISSING <- TRUE
 
 # Connect to SQL database
-con <- dbConnect(
-  odbc(),
-  driver = "ODBC Driver 17 for SQL Server",
-  server = SQL_SERVER,
-  database = DB_NAME,
-  Trusted_Connection = "Yes"
-)
-
+if (is.null(etl_error)) {
+  tryCatch(
+    {
+      con <- dbConnect(
+        odbc(),
+        driver = "ODBC Driver 17 for SQL Server",
+        server = SQL_SERVER,
+        database = DB_NAME,
+        Trusted_Connection = "Yes"
+      )
+    },
+    error = function(e) {
+      log_etl_error(
+        api_name = API_NAME,
+        script_name = SCRIPT_NAME,
+        table_name = TABLE_NAME,
+        step = "database_connection",
+        condition = e
+      )
+      etl_error <<- e
+    }
+  )
+}
 
 appId <- "267fc93d-3fa0-4942-88f9-02f4f7fee693"
 tenantId <- "6fdb5200-3d0d-4a8a-b036-d3685e359adc"
@@ -144,40 +160,42 @@ if (is.null(etl_error) && !dbExistsTable(con, TARGET_TABLE)) {
 }
 
 # Hash and Classify Data ####
-tryCatch(
-  {
-    tracked_cols <- get_tracked_cols(data, EXCLUDED_FROM_HASH)
+if (is.null(etl_error)) {
+  tryCatch(
+    {
+      tracked_cols <- get_tracked_cols(data, EXCLUDED_FROM_HASH)
 
-    hashed <- data |>
-      add_row_hash(PRIMARY_KEY, tracked_cols) |>
-      mutate(
-        bronze_load_ts = as.POSIXct(task_start, tz = "UTC"),
-        bronze_batch_id = BATCH_ID
+      hashed <- data |>
+        add_row_hash(PRIMARY_KEY, tracked_cols) |>
+        mutate(
+          bronze_load_ts = as.POSIXct(task_start, tz = "UTC"),
+          bronze_batch_id = BATCH_ID
+        )
+
+      classified_data <- classify_incoming(
+        hashed,
+        con,
+        SCHEMA_NAME,
+        TABLE_NAME,
+        PRIMARY_KEY
       )
-
-    classified_data <- classify_incoming(
-      hashed,
-      con,
-      SCHEMA_NAME,
-      TABLE_NAME,
-      PRIMARY_KEY
-    )
-  },
-  error = function(e) {
-    log_etl_error(
-      api_name = API_NAME,
-      script_name = SCRIPT_NAME,
-      table_name = TABLE_NAME,
-      step = "hash_classify",
-      condition = e
-    )
-    etl_error <<- e
-  }
-)
+    },
+    error = function(e) {
+      log_etl_error(
+        api_name = API_NAME,
+        script_name = SCRIPT_NAME,
+        table_name = TABLE_NAME,
+        step = "hash_classify",
+        condition = e
+      )
+      etl_error <<- e
+    }
+  )
+}
 
 # Check Missing Data ####
 # Values in the database that don't exist in current API load
-if (is.null(etl_error)) {
+if (is.null(etl_error) && CHECK_MISSING) {
   tryCatch(
     {
       missing <- find_missing_from_pull(
@@ -204,7 +222,7 @@ if (is.null(etl_error)) {
   )
 }
 
-# Audit and load data ####
+# Apply Hash Gate ####
 if (is.null(etl_error)) {
   tryCatch(
     {
@@ -257,7 +275,6 @@ if (is.null(etl_error)) {
 task_end <- Sys.time()
 task_duration <- interval(task_start, task_end) / dseconds()
 
-
 if (is.null(etl_error)) {
   log_daily_etl_run(
     api_name = API_NAME,
@@ -283,3 +300,7 @@ if (is.null(etl_error)) {
 
 # Unset proxy environment variable
 Sys.unsetenv("HTTPS_PROXY")
+
+if (exists("con", inherits = FALSE) && DBI::dbIsValid(con)) {
+  DBI::dbDisconnect(con)
+}
