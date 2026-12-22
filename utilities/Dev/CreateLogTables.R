@@ -2,7 +2,7 @@ library(DBI)
 library(odbc)
 library(dplyr)
 
-ETL_STATUS <- "DEV"
+ETL_STATUS <- "PROD"
 SQL_SERVER <- if (ETL_STATUS == "PROD") {
   "dynamo.idir.bcgov\\CA_PRD"
 } else {
@@ -30,14 +30,17 @@ if (!dbExistsTable(con, TARGET_TABLE)) {
     "CREATE TABLE
     {SCHEMA_NAME}.{TABLE_NAME}
     (
-      load_ts                       DATETIME2(3)  NOT NULL,
-      batch_id                      BIGINT        NOT NULL,
-      source_system                 VARCHAR(200)  NOT NULL,
-      source_table                  VARCHAR(200)  NOT NULL,
-      New                           INT           NOT NULL,
-      Changed                       INT           NOT NULL,
-      Unchanged                     INT           NOT NULL,
-      Duration                      DECIMAL(10,2) NOT NULL
+      [Date]             AS CAST(load_ts AS DATE) PERSISTED,
+      load_ts            DATETIME2(3)  NOT NULL,
+      batch_id           BIGINT        NOT NULL,
+      source_system      VARCHAR(200)  NOT NULL,
+      source_table       VARCHAR(200)  NOT NULL,
+      New                INT           NOT NULL,
+      Changed            INT           NOT NULL,
+      Unchanged          INT           NOT NULL,
+      Missing            INT           NOT NULL,
+      Duration           DECIMAL(10,2) NOT NULL,
+      etl_status         VARCHAR(10)   NOT NULL
     );"
   )
   dbExecute(con, sql)
@@ -66,7 +69,7 @@ if (!dbExistsTable(con, TARGET_TABLE)) {
   dbExecute(con, sql)
 }
 
-# ServerLogs.InfBronze ####
+# ServerLogs.InfSilver ####
 SCHEMA_NAME = "ServerLogs"
 TABLE_NAME = "InfSilver"
 TARGET_TABLE <- DBI::Id(schema = SCHEMA_NAME, table = TABLE_NAME)
@@ -76,13 +79,15 @@ if (!dbExistsTable(con, TARGET_TABLE)) {
     "CREATE TABLE
     {SCHEMA_NAME}.{TABLE_NAME}
     (
-      load_ts                       DATETIME2(3)  NOT NULL,
-      batch_id                      BIGINT        NOT NULL,
-      source_system                 VARCHAR(200)  NOT NULL,
-      source_table                  VARCHAR(200)  NOT NULL,
-      output_table                  VARCHAR(200)  NOT NULL,
-      data_rows                     INT           NOT NULL,
-      duration                      DECIMAL(10,2) NOT NULL
+      [Date]             AS CAST(load_ts AS DATE) PERSISTED,
+      load_ts            DATETIME2(3)  NOT NULL,
+      batch_id           BIGINT        NOT NULL,
+      source_system      VARCHAR(200)  NOT NULL,
+      source_table       VARCHAR(200)  NOT NULL,
+      output_table       VARCHAR(200)  NOT NULL,
+      data_rows          INT           NOT NULL,
+      duration           DECIMAL(10,2) NOT NULL,
+      etl_status         VARCHAR(10)   NOT NULL
     );"
   )
   dbExecute(con, sql)

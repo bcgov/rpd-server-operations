@@ -51,7 +51,7 @@ task_start <- Sys.time()
 etl_error <- NULL
 
 # Setup necessary variables
-ETL_STATUS <- "TEST"
+ETL_STATUS <- "PROD"
 SQL_SERVER <- if (ETL_STATUS == "PROD") {
   "dynamo.idir.bcgov\\CA_PRD"
 } else {
@@ -480,6 +480,10 @@ if (is.null(etl_error)) {
     n_deleted = nrow(missing),
     message = "ETL completed successfully"
   )
+
+  if (exists("con", inherits = FALSE) && DBI::dbIsValid(con)) {
+    DBI::dbDisconnect(con)
+  }
 } else {
   log_daily_etl_run(
     api_name = API_NAME,
@@ -488,9 +492,10 @@ if (is.null(etl_error)) {
     status = "FAILURE",
     message = substr(etl_error$message, 1, 500)
   )
-  stop(etl_error)
-}
 
-if (exists("con", inherits = FALSE) && DBI::dbIsValid(con)) {
-  DBI::dbDisconnect(con)
+  if (exists("con", inherits = FALSE) && DBI::dbIsValid(con)) {
+    DBI::dbDisconnect(con)
+  }
+
+  stop(etl_error)
 }
