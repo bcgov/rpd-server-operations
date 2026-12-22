@@ -307,32 +307,30 @@ if (is.null(etl_error)) {
 
 # Check for Existing Data not in current API pull ####
 if (is.null(etl_error) && CHECK_MISSING) {
-  if (CHECK_MISSING) {
-    tryCatch(
-      {
-        missing <- find_missing_from_pull(
-          hashed,
-          con,
-          SCHEMA_NAME,
-          TABLE_NAME,
-          PRIMARY_KEY,
-          status_col = STATUS_VALUE,
-          task_start,
-          BATCH_ID
-        )
-      },
-      error = function(e) {
-        log_etl_error(
-          api_name = API_NAME,
-          script_name = SCRIPT_NAME,
-          table_name = TABLE_NAME,
-          step = "find_missing",
-          condition = e
-        )
-        etl_error <<- e
-      }
-    )
-  }
+  tryCatch(
+    {
+      missing <- find_missing_from_pull(
+        hashed,
+        con,
+        SCHEMA_NAME,
+        TABLE_NAME,
+        PRIMARY_KEY,
+        status_col = STATUS_VALUE,
+        task_start,
+        BATCH_ID
+      )
+    },
+    error = function(e) {
+      log_etl_error(
+        api_name = API_NAME,
+        script_name = SCRIPT_NAME,
+        table_name = TABLE_NAME,
+        step = "find_missing",
+        condition = e
+      )
+      etl_error <<- e
+    }
+  )
 }
 
 # Apply Hash Gate ####
@@ -350,15 +348,25 @@ if (is.null(etl_error)) {
         ETL_STATUS
       )
 
-      audit_row <- log_row |>
-        mutate(
-          Missing = nrow(missing),
-          Duration = round(
-            (interval(task_start, Sys.time()) / dseconds()),
-            digits = 2
+      if (!CHECK_MISSING) {
+        audit_row <- log_row |>
+          mutate(
+            Missing = 0,
+            Duration = round(
+              (interval(task_start, Sys.time()) / dseconds()),
+              digits = 2
+            )
           )
-        )
-
+      } else {
+        audit_row <- log_row |>
+          mutate(
+            Missing = nrow(missing),
+            Duration = round(
+              (interval(task_start, Sys.time()) / dseconds()),
+              digits = 2
+            )
+          )
+      }
       DBI::dbAppendTable(con, AUDIT_TABLE, audit_row)
 
       cat(
