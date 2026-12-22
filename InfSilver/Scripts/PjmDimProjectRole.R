@@ -57,7 +57,7 @@ task_start <- Sys.time()
 etl_error <- NULL
 
 # Setup necessary variables
-ETL_STATUS <- "Dynamo"
+ETL_STATUS <- "PROD"
 SQL_SERVER <- if (ETL_STATUS == "PROD") {
   "dynamo.idir.bcgov\\CA_PRD"
 } else {
@@ -251,7 +251,8 @@ if (is.null(etl_error)) {
         source_system = API_NAME,
         source_table = SOURCE_TABLE,
         output_table = TABLE_NAME,
-        data_rows = nrow(data)
+        data_rows = nrow(data),
+        etl_status = ETL_STATUS
       )
 
       # Complete the transaction

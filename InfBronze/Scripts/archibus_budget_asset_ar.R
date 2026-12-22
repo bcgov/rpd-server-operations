@@ -307,15 +307,25 @@ if (is.null(etl_error)) {
         ETL_STATUS
       )
 
-      audit_row <- log_row |>
-        mutate(
-          Missing = nrow(missing),
-          Duration = round(
-            (interval(task_start, Sys.time()) / dseconds()),
-            digits = 2
+      if (!CHECK_MISSING) {
+        audit_row <- log_row |>
+          mutate(
+            Missing = 0,
+            Duration = round(
+              (interval(task_start, Sys.time()) / dseconds()),
+              digits = 2
+            )
           )
-        )
-
+      } else {
+        audit_row <- log_row |>
+          mutate(
+            Missing = nrow(missing),
+            Duration = round(
+              (interval(task_start, Sys.time()) / dseconds()),
+              digits = 2
+            )
+          )
+      }
       DBI::dbAppendTable(con, AUDIT_TABLE, audit_row)
 
       cat(

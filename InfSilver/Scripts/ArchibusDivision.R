@@ -276,7 +276,8 @@ if (is.null(etl_error)) {
         source_system = API_NAME,
         source_table = SOURCE_TABLE,
         output_table = TABLE_NAME,
-        data_rows = nrow(data)
+        data_rows = nrow(data),
+        etl_status = ETL_STATUS
       )
 
       # Complete the transaction
