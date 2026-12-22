@@ -215,24 +215,34 @@ if (!dbExistsTable(con, TARGET_TABLE)) {
 
 # Database Transaction ####
 # Control database transaction to ensure all steps done together or not at all
-dbBegin(con)
+if (is.null(etl_error)) {
+  transaction_started <- FALSE
 
-tryCatch(
-  {
-    if (dbExistsTable(con, TEMP_TABLE)) {
-      dbRemoveTable(con, TEMP_TABLE)
-    }
+  tryCatch(
+    {
+      log_etl_process(
+        script_name = SCRIPT_NAME,
+        step = "Database_Transaction",
+        status = "START"
+      )
 
-    # Create temp table to hold new data
-    dbExecute(
-      con,
-      paste0(
-        "
+      dbBegin(con)
+      transaction_started <- TRUE
+
+      if (dbExistsTable(con, TEMP_TABLE)) {
+        dbRemoveTable(con, TEMP_TABLE)
+      }
+
+      # Create temp table to hold new data
+      dbExecute(
+        con,
+        paste0(
+          "
     CREATE TABLE  ",
-        SCHEMA_NAME,
-        ".",
-        TEMP_TABLE,
-        " (
+          SCHEMA_NAME,
+          ".",
+          TEMP_TABLE,
+          " (
           RefreshDate             DATETIME2(3)    NOT NULL,
           Division                NVARCHAR(100)   NULL,
           Department              NVARCHAR(200)   NULL,
@@ -248,36 +258,36 @@ tryCatch(
           CustomerType            NVARCHAR(50)    NULL
           );
   "
+        )
       )
-    )
 
-    dbWriteTable(
-      con,
-      name = TEMP_TABLE,
-      value = Org,
-      append = TRUE,
-      overwrite = FALSE
-    )
-
-    dbExecute(
-      con,
-      paste0(
-        "DELETE FROM ",
-        SCHEMA_NAME,
-        ".",
-        TABLE_NAME,
-        ";"
+      dbWriteTable(
+        con,
+        name = TEMP_TABLE,
+        value = Org,
+        append = TRUE,
+        overwrite = FALSE
       )
-    )
 
-    n_inserted <- dbExecute(
-      con,
-      paste0(
-        "INSERT INTO ",
-        SCHEMA_NAME,
-        ".",
-        TABLE_NAME,
-        "(
+      dbExecute(
+        con,
+        paste0(
+          "DELETE FROM ",
+          SCHEMA_NAME,
+          ".",
+          TABLE_NAME,
+          ";"
+        )
+      )
+
+      n_inserted <- dbExecute(
+        con,
+        paste0(
+          "INSERT INTO ",
+          SCHEMA_NAME,
+          ".",
+          TABLE_NAME,
+          "(
         RefreshDate,
         Division,
         Department,
@@ -293,25 +303,57 @@ tryCatch(
         CustomerType
       )
       SELECT * FROM ",
-        TEMP_TABLE,
-        ";"
+          TEMP_TABLE,
+          ";"
+        )
       )
-    )
 
-    # Complete the transaction
-    dbCommit(con)
+      # Complete the transaction
+      dbCommit(con)
+      transaction_started <- FALSE
 
-    cat("ETL complete — inserted:", n_inserted, "\n")
-    # rollback transaction on fail, completion of error handling
-  },
-  error = function(e) {
-    dbRollback(con)
-    stop(e)
-  }
-)
+      log_etl_process(
+        script_name = SCRIPT_NAME,
+        step = "Database_Transaction",
+        status = "COMPLETE"
+      )
 
-if (exists("con", inherits = FALSE) && DBI::dbIsValid(con)) {
-  DBI::dbDisconnect(con)
+      cat("ETL complete — inserted:", n_inserted, "\n")
+
+      # Rollback transaction on failure
+    },
+    error = function(e) {
+      etl_error <<- e
+
+      log_etl_error(
+        api_name = API_NAME,
+        script_name = SCRIPT_NAME,
+        table_name = TABLE_NAME,
+        step = "database_transaction",
+        condition = e
+      )
+
+      if (transaction_started) {
+        log_etl_process(
+          script_name = SCRIPT_NAME,
+          step = "Database_Rollback",
+          status = "START"
+        )
+        tryCatch(
+          dbRollback(con),
+          error = function(rollback_error) {
+            log_etl_error(
+              api_name = API_NAME,
+              script_name = SCRIPT_NAME,
+              table_name = TABLE_NAME,
+              step = "database_rollback",
+              condition = rollback_error
+            )
+          }
+        )
+      }
+    }
+  )
 }
 
 task_end <- Sys.time()
@@ -329,6 +371,10 @@ if (is.null(etl_error)) {
     n_deleted = NA,
     message = "ETL completed successfully"
   )
+
+  if (exists("con", inherits = FALSE) && DBI::dbIsValid(con)) {
+    DBI::dbDisconnect(con)
+  }
 } else {
   log_daily_etl_run(
     api_name = API_NAME,
@@ -337,5 +383,10 @@ if (is.null(etl_error)) {
     status = "FAILURE",
     message = substr(etl_error$message, 1, 500)
   )
+
+  if (exists("con", inherits = FALSE) && DBI::dbIsValid(con)) {
+    DBI::dbDisconnect(con)
+  }
+
   stop(etl_error)
 }

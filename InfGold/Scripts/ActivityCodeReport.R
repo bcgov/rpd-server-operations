@@ -594,10 +594,6 @@ if (is.null(etl_error)) {
 task_end <- Sys.time()
 task_duration <- interval(task_start, task_end) / dseconds()
 
-if (exists("con", inherits = FALSE) && DBI::dbIsValid(con)) {
-  DBI::dbDisconnect(con)
-}
-
 if (is.null(etl_error)) {
   log_daily_etl_run(
     api_name = API_NAME,
@@ -610,6 +606,10 @@ if (is.null(etl_error)) {
     n_deleted = NA,
     message = "ETL completed successfully"
   )
+
+  if (exists("con", inherits = FALSE) && DBI::dbIsValid(con)) {
+    DBI::dbDisconnect(con)
+  }
 } else {
   log_daily_etl_run(
     api_name = API_NAME,
@@ -618,5 +618,10 @@ if (is.null(etl_error)) {
     status = "FAILURE",
     message = substr(etl_error$message, 1, 500)
   )
+
+  if (exists("con", inherits = FALSE) && DBI::dbIsValid(con)) {
+    DBI::dbDisconnect(con)
+  }
+
   stop(etl_error)
 }
