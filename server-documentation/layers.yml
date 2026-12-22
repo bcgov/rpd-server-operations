@@ -57,6 +57,7 @@ layers:
       - archibus_bl
       - archibus_budget_asset_ar
       - archibus_budget_asset
+      - archibus_budget
       - archibus_company
       - archibus_cost_cat
       - archibus_cost_tran_recur
@@ -65,10 +66,12 @@ layers:
       - archibus_dp
       - archibus_dv
       - archibus_fl
+      - archibus_invoice
       - archibus_ls
       - archibus_project
       - archibus_projteam
       - archibus_property
+      - archibus_reorg_to
       - archibus_rm
       - archibus_rmpct
       - pjm_dim_contact

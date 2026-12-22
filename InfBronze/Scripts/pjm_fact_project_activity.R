@@ -14,7 +14,7 @@
 #'
 #' @source CBRE EDP API pjm_fact_project_activity_vw entity
 #'
-#' @databaselocation Windfarm
+#' @databaselocation Dynamo
 #'
 #' @load_type Incremental append with hash-based change detection
 #' @grain One row per project activity record version per bronze load timestamp
@@ -84,7 +84,7 @@ task_start <- Sys.time()
 etl_error <- NULL
 
 # Setup necessary variables
-ETL_STATUS <- "TEST"
+ETL_STATUS <- "PROD"
 SQL_SERVER <- if (ETL_STATUS == "PROD") {
   "dynamo.idir.bcgov\\CA_PRD"
 } else {

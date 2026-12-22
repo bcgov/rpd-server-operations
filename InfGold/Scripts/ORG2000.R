@@ -11,7 +11,7 @@
 #' @schema InfGold
 #' @table ORG2000
 #'
-#' @databaselocation Windfarm
+#' @databaselocation Dynamo
 #'
 #' @source InfSilver.ArchibusDepartment Current-state department information
 #' @source InfSilver.ArchibusDivision Current-state division information
@@ -57,7 +57,7 @@ task_start <- Sys.time()
 etl_error <- NULL
 
 # Setup necessary variables ####
-ETL_STATUS <- "TEST"
+ETL_STATUS <- "PROD"
 SQL_SERVER <- if (ETL_STATUS == "PROD") {
   "dynamo.idir.bcgov\\CA_PRD"
 } else {

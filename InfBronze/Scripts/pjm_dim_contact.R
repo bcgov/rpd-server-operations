@@ -12,7 +12,7 @@
 #'
 #' @source CBRE Project Management dim_contact entity
 #'
-#' @databaselocation Windfarm
+#' @databaselocation Dynamo
 #'
 #' @load_type Incremental historized load
 #' @grain One row per contact record version
@@ -61,7 +61,7 @@ task_start <- Sys.time()
 etl_error <- NULL
 
 # Setup necessary variables
-ETL_STATUS <- "TEST"
+ETL_STATUS <- "PROD"
 SQL_SERVER <- if (ETL_STATUS == "PROD") {
   "dynamo.idir.bcgov\\CA_PRD"
 } else {
