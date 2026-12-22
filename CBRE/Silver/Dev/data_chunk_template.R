@@ -19,16 +19,27 @@ source(here::here("utilities/utilities.R"))
 # archibus_budget_asset
 # archibus_budget_asset_ar
 
-CBRE_TABLE_NAME <- "com_dim_property_vw"
+"archibus_op"
+"archibus_ls_comm"
+"archibus_commtype"
+CBRE_TABLE_NAME <- "kahua_cashflow"
 
 # Query API
 chunk_1 <- call_cbre_api(
   CBRE_TABLE_NAME,
   start_time = "2010-06-01T00:00:00Z",
-  end_time = paste0(Sys.Date() + 1, "T00:00:00Z")
+  end_time = "2026-11-17T00:00:00Z"
 )
 
-raw_data <- chunk_1
+chunk_2 <- call_cbre_api(
+  CBRE_TABLE_NAME,
+  start_time = "2023-06-01T00:00:00Z",
+  end_time = "2024-06-01T00:00:00Z"
+)
+
+openxlsx2::write_xlsx(raw_data, "C:/Projects/es_fact_invoice_sample.xlsx")
+raw_data <- chunk_1 |>
+  purrr::pluck("data")
 
 # Multi chunk section ###################
 chunk_1 <- call_cbre_api(

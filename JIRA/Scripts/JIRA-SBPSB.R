@@ -452,7 +452,7 @@ tryCatch(
       select(-c(row_name, row_count)) |>
       tibble::deframe()
 
-    LinkedIssues <- data |>
+    LinkedWorkItems <- data |>
       purrr::pluck("issues") |>
       tibble::enframe() |>
       tidyr::unnest_wider(value) |>
@@ -462,7 +462,7 @@ tryCatch(
       # Select fields of interest
       select(
         IssueKey = key,
-        LinkedIssues,
+        LinkedIssues
       )
   },
   error = function(e) {
@@ -480,7 +480,7 @@ tryCatch(
   }
 )
 
-if (sum(!is.na(LinkedIssues$LinkedIssues)) == 0) {
+if (sum(!is.na(LinkedWorkItems$LinkedIssues)) == 0) {
   # API succeeded, nothing to load
   no_data_msg <- paste0(
     "No LinkedIssues returned from API for window ",
@@ -511,7 +511,7 @@ if (sum(!is.na(LinkedIssues$LinkedIssues)) == 0) {
 
 tryCatch(
   {
-    LinkedIssues <- LinkedIssues |>
+    LinkedWorkItems <- LinkedWorkItems |>
       tidyr::unnest_wider(LinkedIssues, names_sep = "_") |>
       tidyr::unnest_wider(starts_with("LinkedIssues"), names_sep = "_") |>
       tidyr::unnest_wider(where(is.list), names_sep = "_") |>
@@ -610,7 +610,7 @@ tryCatch(
   }
 )
 
-error_rows <- LinkedIssues |>
+error_rows <- LinkedWorkItems |>
   filter(RelationDesc == "Error" | RelationIssueKey == "Error")
 
 if (nrow(error_rows) > 0) {
@@ -680,7 +680,7 @@ tryCatch(
     dbWriteTable(
       con,
       name = temp_table2,
-      value = LinkedIssues,
+      value = LinkedWorkItems,
       append = TRUE,
       overwrite = FALSE
     )

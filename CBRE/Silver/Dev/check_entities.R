@@ -1,4 +1,4 @@
-source(here::here("utilities/R/utilities.R"))
+source(here::here("utilities/utilities.R"))
 base_url = "https://api.cbre.com:443/"
 endpoint_url = "t/digitaltech_us_edp/vantageanalytics/prod/v1/entities/"
 start_time = "2010-01-01T00:00:00Z"
@@ -33,4 +33,4 @@ entities <- resp |>
   dplyr::arrange(entity)
 
 result <- entities |>
-  dplyr::filter(if_any(-1, ~ stringr::str_detect(., "amort")))
+  dplyr::filter(if_any(-1, ~ stringr::str_detect(., "project_role")))

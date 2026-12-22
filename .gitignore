@@ -7,6 +7,7 @@
 
 .Rproj.user/
 
+.Rhistory
 # for quarto documentation files
 *.html
 *.qmd
@@ -19,7 +20,7 @@ server-documentation/generated/site/_site*
 /input/
 /output/
 
-# Prevent adhoc script files going into public
+# Prevent adhoc script files and requests from going into public
 /adhoc/
 
 # Prevent any logging files from being tracked
