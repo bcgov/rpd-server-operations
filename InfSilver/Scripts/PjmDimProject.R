@@ -374,6 +374,7 @@ if (is.null(etl_error) && !dbExistsTable(con, TARGET_TABLE)) {
           PRIMARY KEY CLUSTERED ({paste({TARGET_PRIMARY_KEY}, collapse = ', ')})
     );"
   )
+  dbExecute(con, sql)
 }
 
 # Database Transaction ####
