@@ -11,7 +11,11 @@ library(lubridate)
 library(readr)
 library(AzureAuth)
 
-recipient <- c("david.rattray@gov.bc.ca", "kara.locke@gov.bc.ca")
+recipient <- c(
+  "david.rattray@gov.bc.ca",
+  "kara.locke@gov.bc.ca",
+  "steven.pal@gov.bc.ca"
+)
 
 # 1. Load & classify log rows ####
 
@@ -240,7 +244,6 @@ email_html <- glue(
 )
 
 # 7. Send via Graph API ####
-
 appId <- "267fc93d-3fa0-4942-88f9-02f4f7fee693"
 tenantId <- "6fdb5200-3d0d-4a8a-b036-d3685e359adc"
 mailbox <- "RPD.SpBooking@gov.bc.ca"
@@ -251,7 +254,13 @@ to_recipients <- lapply(recipient, \(addr) {
 })
 
 # Set proxy environment variable
-Sys.setenv(HTTPS_PROXY = "142.34.229.249:8080")
+apply_proxy_env_if_needed()
+
+log_etl_process(
+  script_name = "ETL-Daily-Digest",
+  step = "Graph_Authentication",
+  status = "START"
+)
 
 token <- get_azure_token(
   resource = "https://graph.microsoft.com",
@@ -262,13 +271,21 @@ token <- get_azure_token(
   use_cache = FALSE
 )
 
+log_etl_process(
+  script_name = "ETL-Daily-Digest",
+  step = "Graph_Authentication",
+  status = "COMPLETE"
+)
+
 access_token <- token$credentials$access_token
 
-subject <- glue(
+subject <- glue::glue(
   "ETL Daily Digest — {run_date} [{if(!any_failure) 'OK' else 'FAILURES'}]"
 )
 
-request(glue("https://graph.microsoft.com/v1.0/users/{mailbox}/sendMail")) |>
+request(glue::glue(
+  "https://graph.microsoft.com/v1.0/users/{mailbox}/sendMail"
+)) |>
   req_headers(
     Authorization = paste("Bearer", access_token),
     `Content-Type` = "application/json"
