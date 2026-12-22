@@ -11,6 +11,8 @@
 #' @schema InfGold
 #' @table ORG2000
 #'
+#' @databaselocation Windfarm
+#'
 #' @source InfSilver.ArchibusDepartment Current-state department information
 #' @source InfSilver.ArchibusDivision Current-state division information
 #'
@@ -55,38 +57,22 @@ task_start <- Sys.time()
 etl_error <- NULL
 
 # Setup necessary variables ####
-if (is.null(etl_error)) {
-  tryCatch(
-    {
-      ETL_STATUS <- "DEV"
-      SQL_SERVER <- if (ETL_STATUS == "PROD") {
-        "dynamo.idir.bcgov\\CA_PRD"
-      } else {
-        "windfarm.idir.bcgov\\CA_TST"
-      }
-      DB_NAME <- "BuildingIntelligence"
-      SCHEMA_NAME <- "InfGold"
-      TABLE_NAME <- "ORG2000"
-      TEMP_TABLE <- paste0("#", TABLE_NAME, "Temp")
-      TARGET_TABLE <- DBI::Id(schema = SCHEMA_NAME, table = TABLE_NAME)
-      SCRIPT_NAME <- "ORG2000"
-      API_NAME <- "None"
-
-      options(scipen = 999)
-      options(digits = 7)
-    },
-    error = function(e) {
-      log_etl_error(
-        api_name = API_NAME,
-        script_name = SCRIPT_NAME,
-        table_name = TABLE_NAME,
-        step = "setup_variables",
-        condition = e
-      )
-      etl_error <<- e
-    }
-  )
+ETL_STATUS <- "TEST"
+SQL_SERVER <- if (ETL_STATUS == "PROD") {
+  "dynamo.idir.bcgov\\CA_PRD"
+} else {
+  "windfarm.idir.bcgov\\CA_TST"
 }
+DB_NAME <- "BuildingIntelligence"
+SCHEMA_NAME <- "InfGold"
+TABLE_NAME <- "ORG2000"
+TEMP_TABLE <- paste0("#", TABLE_NAME, "Temp")
+TARGET_TABLE <- DBI::Id(schema = SCHEMA_NAME, table = TABLE_NAME)
+SCRIPT_NAME <- "ORG2000"
+API_NAME <- "None"
+
+options(scipen = 999)
+options(digits = 7)
 
 # Connect to SQL database ####
 if (is.null(etl_error)) {
@@ -228,9 +214,6 @@ if (!dbExistsTable(con, TARGET_TABLE)) {
 }
 
 # Database Transaction ####
-etl_start_time <- Sys.time()
-
-etl_error <- NULL
 # Control database transaction to ensure all steps done together or not at all
 dbBegin(con)
 
@@ -317,7 +300,7 @@ tryCatch(
 
     # Complete the transaction
     dbCommit(con)
-    n_inserted <<- n_inserted
+
     cat("ETL complete — inserted:", n_inserted, "\n")
     # rollback transaction on fail, completion of error handling
   },
@@ -326,6 +309,10 @@ tryCatch(
     stop(e)
   }
 )
+
+if (exists("con", inherits = FALSE) && DBI::dbIsValid(con)) {
+  DBI::dbDisconnect(con)
+}
 
 task_end <- Sys.time()
 task_duration <- interval(task_start, task_end) / dseconds()

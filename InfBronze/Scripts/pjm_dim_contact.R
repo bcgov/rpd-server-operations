@@ -12,6 +12,8 @@
 #'
 #' @source CBRE Project Management dim_contact entity
 #'
+#' @databaselocation Windfarm
+#'
 #' @load_type Incremental historized load
 #' @grain One row per contact record version
 #'

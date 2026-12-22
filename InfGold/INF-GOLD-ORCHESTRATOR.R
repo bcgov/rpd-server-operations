@@ -51,7 +51,9 @@ orchestrator_start <- Sys.time()
 ORCHESTRATOR_NAME <- "INF-GOLD-ORCHESTRATOR"
 
 scripts <- c(
+  "InfGold/Scripts/ActivityCodeReport.R",
   "InfGold/Scripts/FacilityDetail.R",
+  "InfGold/Scripts/OccupancyReport.R",
   "InfGold/Scripts/ORG2000.R",
   "InfGold/Scripts/SpaceAllocation.R"
 )
@@ -61,33 +63,36 @@ results <- vector("list", length(scripts))
 names(results) <- scripts
 
 for (script in scripts) {
-  script_start <- Sys.time()
   script_path <- here::here(script)
 
-  tryCatch(
-    {
-      source(script_path)
-      results[[script]] <- list(
-        status = "SUCCESS",
-        duration = as.numeric(difftime(
-          Sys.time(),
-          script_start,
-          units = "secs"
-        ))
-      )
-    },
-    error = function(e) {
-      results[[script]] <<- list(
-        status = "ERROR",
-        duration = as.numeric(difftime(
-          Sys.time(),
-          script_start,
-          units = "secs"
-        )),
-        message = conditionMessage(e)
-      )
-    }
+  results[[script]] <- run_etl_script(script_path)
+
+  cat(
+    "\n",
+    basename(script),
+    " | Status: ",
+    results[[script]]$status,
+    " | Duration: ",
+    round(results[[script]]$duration, 2),
+    "s",
+    " | Memory before: ",
+    results[[script]]$memory_before_mb,
+    " MB",
+    " | Memory peak: ",
+    results[[script]]$memory_peak_mb,
+    " MB",
+    " | Memory after: ",
+    results[[script]]$memory_after_mb,
+    " MB",
+    " | Change: ",
+    results[[script]]$memory_change_mb,
+    " MB\n",
+    sep = ""
   )
+
+  if (results[[script]]$status == "ERROR") {
+    cat("Error:", results[[script]]$message, "\n")
+  }
 }
 
 # -- Rollup --

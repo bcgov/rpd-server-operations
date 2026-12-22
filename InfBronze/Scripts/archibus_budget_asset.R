@@ -13,6 +13,8 @@
 #'
 #' @source CBRE API archibus_budget_asset entity
 #'
+#' @databaselocation Windfarm
+#'
 #' @load_type Incremental append with hash-based change detection
 #' @grain One row per asset-budget relationship version per bronze load timestamp
 #'

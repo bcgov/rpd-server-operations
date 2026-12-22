@@ -13,6 +13,8 @@
 #'
 #' @source CBRE Project Management fact_project_role entity
 #'
+#' @databaselocation Windfarm
+#'
 #' @load_type Incremental historized load
 #' @grain One row per project role record version
 #'

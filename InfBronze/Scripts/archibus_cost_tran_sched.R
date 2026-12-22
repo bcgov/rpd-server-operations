@@ -13,6 +13,8 @@
 #'
 #' @source CBRE API archibus_cost_tran_sched entity
 #'
+#' @databaselocation Windfarm
+#'
 #' @load_type Incremental append with hash-based change detection
 #' @grain One row per scheduled cost transaction version per bronze load timestamp
 #'
