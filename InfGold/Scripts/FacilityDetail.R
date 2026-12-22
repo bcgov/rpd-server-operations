@@ -104,13 +104,13 @@ if (is.null(etl_error)) {
         Trusted_Connection = "Yes"
       )
 
-        RPD_LAND <- dbConnect(
-          odbc(),
-          driver = "ODBC Driver 17 for SQL Server",
-          server = "dynamo.idir.bcgov\\CA_PRD",
-          database = "RPD",
-          Trusted_Connection = "Yes"
-        )
+      RPD_LAND <- dbConnect(
+        odbc(),
+        driver = "ODBC Driver 17 for SQL Server",
+        server = "dynamo.idir.bcgov\\CA_PRD",
+        database = "RPD",
+        Trusted_Connection = "Yes"
+      )
     },
     error = function(e) {
       log_etl_error(
@@ -151,7 +151,7 @@ if (is.null(etl_error)) {
       PropertyData <- dbFetch(query, n = -1)
       dbClearResult(query)
 
-      query <- dbSendQuery(dynamo, "SELECT * FROM DATA_OWNER.RPD_LAND")
+      query <- dbSendQuery(RPD_LAND, "SELECT * FROM DATA_OWNER.RPD_LAND")
       LandData <- dbFetch(query, n = -1)
       dbClearResult(query)
 
@@ -687,7 +687,7 @@ if (is.null(etl_error)) {
     DBI::dbDisconnect(con)
   }
 
-  if (exists("dynamo", inherits = FALSE) && DBI::dbIsValid(dynamo)) {
+  if (exists("RPD", inherits = FALSE) && DBI::dbIsValid(dynamo)) {
     DBI::dbDisconnect(dynamo)
   }
 } else {
