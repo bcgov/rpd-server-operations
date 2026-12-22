@@ -9,8 +9,12 @@ get_memory_usage <- function() {
   )
 }
 
-
-run_etl_script <- function(script_path) {
+run_etl_script <- function(
+  script_path,
+  orchestrator_name = NA_character_,
+  log_performance = TRUE,
+  print_console = FALSE
+) {
   script_start <- Sys.time()
 
   # Capture baseline memory
@@ -30,6 +34,12 @@ run_etl_script <- function(script_path) {
       list(
         status = "SUCCESS",
         message = NA_character_
+      )
+    },
+    no_data_condition = function(e) {
+      list(
+        status = "NO_DATA",
+        message = conditionMessage(e)
       )
     },
     error = function(e) {
@@ -55,8 +65,8 @@ run_etl_script <- function(script_path) {
     difftime(Sys.time(), script_start, units = "secs")
   )
 
-  # Return result
-  list(
+  # Build result
+  output <- list(
     status = result$status,
     message = result$message,
     duration = duration,
@@ -69,4 +79,71 @@ run_etl_script <- function(script_path) {
       2
     )
   )
+
+  # Log performance to CSV
+  if (log_performance) {
+    log_dir <- here::here("logs", "performance")
+    dir.create(log_dir, recursive = TRUE, showWarnings = FALSE)
+
+    log_file <- file.path(
+      log_dir,
+      paste0("etl_performance-", Sys.Date(), ".csv")
+    )
+
+    log_row <- data.frame(
+      run_timestamp = script_start,
+      orchestrator_name = orchestrator_name,
+      script_name = basename(script_path),
+      status = output$status,
+      duration = output$duration,
+      memory_before_mb = output$memory_before_mb,
+      memory_peak_mb = output$memory_peak_mb,
+      memory_after_mb = output$memory_after_mb,
+      memory_change_mb = output$memory_change_mb,
+      message = output$message
+    )
+
+    write.table(
+      log_row,
+      file = log_file,
+      sep = ",",
+      row.names = FALSE,
+      col.names = !file.exists(log_file),
+      append = file.exists(log_file),
+      na = "",
+      qmethod = "double"
+    )
+  }
+
+  # Optional console output
+  if (print_console) {
+    cat(
+      "\n",
+      basename(script_path),
+      " | Status: ",
+      output$status,
+      " | Duration: ",
+      round(output$duration, 2),
+      "s",
+      " | Memory before: ",
+      output$memory_before_mb,
+      " MB",
+      " | Memory peak: ",
+      output$memory_peak_mb,
+      " MB",
+      " | Memory after: ",
+      output$memory_after_mb,
+      " MB",
+      " | Change: ",
+      output$memory_change_mb,
+      " MB\n",
+      sep = ""
+    )
+
+    if (output$status != "SUCCESS") {
+      cat("Message:", output$message, "\n")
+    }
+  }
+
+  return(output)
 }

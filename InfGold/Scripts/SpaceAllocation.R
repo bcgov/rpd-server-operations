@@ -97,35 +97,19 @@ task_start <- Sys.time()
 etl_error <- NULL
 
 # Setup necessary variables
-if (is.null(etl_error)) {
-  tryCatch(
-    {
-      ETL_STATUS <- "TEST"
-      SQL_SERVER <- if (ETL_STATUS == "PROD") {
-        "dynamo.idir.bcgov\\CA_PRD"
-      } else {
-        "windfarm.idir.bcgov\\CA_TST"
-      }
-      DB_NAME <- "BuildingIntelligence"
-      SCHEMA_NAME <- "InfGold"
-      TABLE_NAME <- "SpaceAllocation"
-      TEMP_TABLE <- paste0("#", TABLE_NAME, "Temp")
-      TARGET_TABLE <- DBI::Id(schema = SCHEMA_NAME, table = TABLE_NAME)
-      SCRIPT_NAME <- "SpaceAllocation"
-      API_NAME <- "None"
-    },
-    error = function(e) {
-      log_etl_error(
-        api_name = API_NAME,
-        script_name = SCRIPT_NAME,
-        table_name = TABLE_NAME,
-        step = "setup_variables",
-        condition = e
-      )
-      etl_error <<- e
-    }
-  )
+ETL_STATUS <- "TEST"
+SQL_SERVER <- if (ETL_STATUS == "PROD") {
+  "dynamo.idir.bcgov\\CA_PRD"
+} else {
+  "windfarm.idir.bcgov\\CA_TST"
 }
+DB_NAME <- "BuildingIntelligence"
+SCHEMA_NAME <- "InfGold"
+TABLE_NAME <- "SpaceAllocation"
+TEMP_TABLE <- paste0("#", TABLE_NAME, "Temp")
+TARGET_TABLE <- DBI::Id(schema = SCHEMA_NAME, table = TABLE_NAME)
+SCRIPT_NAME <- "SpaceAllocation"
+API_NAME <- "None"
 
 # Connect to SQL database
 if (is.null(etl_error)) {
@@ -176,11 +160,17 @@ if (is.null(etl_error)) {
         status = "START"
       )
 
-      query <- dbSendQuery(con, "SELECT * FROM InfSilver.ArchibusRoomPct")
+      query <- dbSendQuery(
+        con,
+        "SELECT * FROM InfSilver.ArchibusRoomPct WHERE RoomStatus IN ('Active', 'VBR')"
+      )
       RoomAllocatedData <- dbFetch(query, n = -1)
       dbClearResult(query)
 
-      query <- dbSendQuery(con, "SELECT * FROM InfSilver.ArchibusRoom")
+      query <- dbSendQuery(
+        con,
+        "SELECT * FROM InfSilver.ArchibusRoom"
+      )
       RoomTotalData <- dbFetch(query, n = -1)
       dbClearResult(query)
 
@@ -234,7 +224,7 @@ if (is.null(etl_error)) {
   )
 }
 
-# Format Data Tables #########################################################
+# Format Data Tables ####
 if (is.null(etl_error)) {
   tryCatch(
     {
@@ -408,7 +398,7 @@ if (is.null(etl_error)) {
   )
 }
 
-# Assemble Tables ############################################################
+# Assemble Tables ####
 if (is.null(etl_error)) {
   tryCatch(
     {
@@ -987,7 +977,6 @@ if (is.null(etl_error)) {
         status = "COMPLETE"
       )
 
-      n_inserted <<- n_inserted
       cat("ETL complete — inserted:", n_inserted, "\n")
 
       # Rollback transaction on failure
@@ -1029,11 +1018,6 @@ if (is.null(etl_error)) {
 task_end <- Sys.time()
 task_duration <- interval(task_start, task_end) / dseconds()
 
-if (exists("con", inherits = FALSE) && DBI::dbIsValid(con)) {
-  DBI::dbDisconnect(con)
-}
-
-
 if (is.null(etl_error)) {
   log_daily_etl_run(
     api_name = API_NAME,
@@ -1046,6 +1030,10 @@ if (is.null(etl_error)) {
     n_deleted = NA,
     message = "ETL completed successfully"
   )
+
+  if (exists("con", inherits = FALSE) && DBI::dbIsValid(con)) {
+    DBI::dbDisconnect(con)
+  }
 } else {
   log_daily_etl_run(
     api_name = API_NAME,
@@ -1054,5 +1042,10 @@ if (is.null(etl_error)) {
     status = "FAILURE",
     message = substr(etl_error$message, 1, 500)
   )
+
+  if (exists("con", inherits = FALSE) && DBI::dbIsValid(con)) {
+    DBI::dbDisconnect(con)
+  }
+
   stop(etl_error)
 }

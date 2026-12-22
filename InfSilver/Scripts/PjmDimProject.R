@@ -79,20 +79,39 @@ AUDIT_TABLE <- DBI::Id(schema = "ServerLogs", table = SCHEMA_NAME)
 MIN_ROW_RATIO <- 0.9 # abort if the new load is under 90% of the current row count
 
 # Connect to SQL database
-con <- dbConnect(
-  odbc(),
-  driver = "ODBC Driver 17 for SQL Server",
-  server = SQL_SERVER,
-  database = DB_NAME,
-  Trusted_Connection = "Yes"
-)
+if (is.null(etl_error)) {
+  tryCatch(
+    {
+      con <- dbConnect(
+        odbc(),
+        driver = "ODBC Driver 17 for SQL Server",
+        server = SQL_SERVER,
+        database = DB_NAME,
+        Trusted_Connection = "Yes"
+      )
+    },
+    error = function(e) {
+      log_etl_error(
+        api_name = API_NAME,
+        script_name = SCRIPT_NAME,
+        table_name = TABLE_NAME,
+        step = "database_connection",
+        condition = e
+      )
+      etl_error <<- e
+    }
+  )
+}
 
 # Query Datasets ####
-pk_cols <- paste(SOURCE_PRIMARY_KEY, collapse = ", ")
-query <- dbSendQuery(
-  con,
-  glue::glue(
-    "
+if (is.null(etl_error)) {
+  tryCatch(
+    {
+      pk_cols <- paste(SOURCE_PRIMARY_KEY, collapse = ", ")
+      query <- dbSendQuery(
+        con,
+        glue::glue(
+          "
   SELECT *
     FROM (
       SELECT
@@ -175,87 +194,115 @@ query <- dbSendQuery(
     ) ranked
   WHERE rn = 1
   "
+        )
+      )
+      bronze_data <- dbFetch(query, n = -1)
+      dbClearResult(query)
+    },
+    error = function(e) {
+      log_etl_error(
+        api_name = API_NAME,
+        script_name = SCRIPT_NAME,
+        table_name = TABLE_NAME,
+        step = "query_db",
+        condition = e
+      )
+      etl_error <<- e
+    }
   )
-)
-bronze_data <- dbFetch(query, n = -1)
-dbClearResult(query)
+}
 
-data <- bronze_data |>
-  select(-c(rn)) |>
-  # mutate(across(everything(), trimws)) |> # I haven't noticed any need to trim whitespace but maybe need at some point
-  mutate(
-    ProjectSkey = as.character(project_skey),
-    YtdWorkComplete = as.double(csf_ytdworkcomplete),
-    WsiRegion = csf_wsiregion,
-    WorkComplete = as.double(csf_workcomplete),
-    TotalForecastCost = as.double(csf_totalforecastfinalcost),
-    ServiceType = csf_servicetype,
-    ProposedUseAgreement = csf_proposeduseagreement,
-    ProjectType = csf_projecttype,
-    ProjectSubType = csf_projectsubtype,
-    ProgramType = csf_programtype,
-    FyYtdVoWCompleted = as.double(
-      csf_previouslyreportedcurrentfyytdvowcomplete
-    ),
-    PmoSource = csf_pmosource,
-    PjmFeePercentage = as.double(gsub("%", "", csf_pjmfeepercentage)),
-    Organization = csf_ministryparentorg,
-    LeaseId = csf_leaseid,
-    Id = as.character(csf_id),
-    FundingType = csf_fundingtype,
-    EstimateType = csf_estimatetype,
-    Complexity = csf_complexity,
-    ChargeAction = csf_chargeaction,
-    SubOrganization = csf_branchchildorg,
-    AresNumber = csf_aresnumber,
-    AgreementNumber = csf_agreementnumber,
-    CharterAgreed = charter_approved_offline_f,
-    RisksAssumptionsConstraints = risks_assumptions_constraints,
-    IsActive = is_active,
-    ProjectStatus = client_project_status,
-    SubIndustryType = sub_industry_type,
-    RiskStatus = risk_status,
-    ScheduleHealth = schedule_health,
-    BudgetHealth = budget_health,
-    OverallProjectHealth = overall_project_health,
-    Industry = client_industry,
-    ProjectNumber = client_project_number,
-    ProjectComment = project_comment,
-    ProjectType = project_type,
-    ScopeDescription = scope_desc,
-    ProjectName = project_name,
-    ProjMgmtDeliverables = project_management_deliverables,
-    ProjDecisionFramework = project_decision_framework,
-    Communications = communications,
-    CoreProjTeam = core_project_team,
-    ProjectSchedule = project_schedule,
-    ProjectBudget = project_budget,
-    ProjectScope = project_scope,
-    ProjectObjective = project_objective,
-    ProjectType = standard_project_type,
-    QualifyFusion = qualify_for_fusion_f,
-    FusionProjectType = fusion_project_type,
-    RiskComments = risk_comments,
-    ScheduleComments = schedule_comments,
-    BudgetComments = budget_comments,
-    ScopeHealthComments = csf_scopehealthcomments,
-    ProjAdminNotes = csf_projectadministrationnotes,
-    ScopeHealth = csf_scopehealth,
-    ClientBillingStatus = csf_clientbillingstatus,
-    FyClosed = csf_fyclosed,
-    CapitalPlanningRef = csf_capitalplanningreference,
-    PSRApplicable = csf_psrapplicable,
-    ERProjectCategory = csf_erprojectcategory,
-    ParentProjectNumber = csf_parentprojectnumber,
-    GL2 = csf_gl2,
-    BronzeBatchId = as.numeric(bronze_batch_id),
-    BronzeLoadTs = as.POSIXct(bronze_load_ts, tz = "UTC"),
-    .keep = "none",
-    .before = everything()
+if (is.null(etl_error)) {
+  tryCatch(
+    {
+      data <- bronze_data |>
+        select(-c(rn)) |>
+        # mutate(across(everything(), trimws)) |> # I haven't noticed any need to trim whitespace but maybe need at some point
+        mutate(
+          ProjectSkey = as.character(project_skey),
+          YtdWorkComplete = as.double(csf_ytdworkcomplete),
+          WsiRegion = csf_wsiregion,
+          WorkComplete = as.double(csf_workcomplete),
+          TotalForecastCost = as.double(csf_totalforecastfinalcost),
+          ServiceType = csf_servicetype,
+          ProposedUseAgreement = csf_proposeduseagreement,
+          ProjectType = csf_projecttype,
+          ProjectSubType = csf_projectsubtype,
+          ProgramType = csf_programtype,
+          FyYtdVoWCompleted = as.double(
+            csf_previouslyreportedcurrentfyytdvowcomplete
+          ),
+          PmoSource = csf_pmosource,
+          PjmFeePercentage = as.double(gsub("%", "", csf_pjmfeepercentage)),
+          Organization = csf_ministryparentorg,
+          LeaseId = csf_leaseid,
+          Id = as.character(csf_id),
+          FundingType = csf_fundingtype,
+          EstimateType = csf_estimatetype,
+          Complexity = csf_complexity,
+          ChargeAction = csf_chargeaction,
+          SubOrganization = csf_branchchildorg,
+          AresNumber = csf_aresnumber,
+          AgreementNumber = csf_agreementnumber,
+          CharterAgreed = charter_approved_offline_f,
+          RisksAssumptionsConstraints = risks_assumptions_constraints,
+          IsActive = is_active,
+          ProjectStatus = client_project_status,
+          SubIndustryType = sub_industry_type,
+          RiskStatus = risk_status,
+          ScheduleHealth = schedule_health,
+          BudgetHealth = budget_health,
+          OverallProjectHealth = overall_project_health,
+          Industry = client_industry,
+          ProjectNumber = client_project_number,
+          ProjectComment = project_comment,
+          ProjectType = project_type,
+          ScopeDescription = scope_desc,
+          ProjectName = project_name,
+          ProjMgmtDeliverables = project_management_deliverables,
+          ProjDecisionFramework = project_decision_framework,
+          Communications = communications,
+          CoreProjTeam = core_project_team,
+          ProjectSchedule = project_schedule,
+          ProjectBudget = project_budget,
+          ProjectScope = project_scope,
+          ProjectObjective = project_objective,
+          ProjectType = standard_project_type,
+          QualifyFusion = qualify_for_fusion_f,
+          FusionProjectType = fusion_project_type,
+          RiskComments = risk_comments,
+          ScheduleComments = schedule_comments,
+          BudgetComments = budget_comments,
+          ScopeHealthComments = csf_scopehealthcomments,
+          ProjAdminNotes = csf_projectadministrationnotes,
+          ScopeHealth = csf_scopehealth,
+          ClientBillingStatus = csf_clientbillingstatus,
+          FyClosed = csf_fyclosed,
+          CapitalPlanningRef = csf_capitalplanningreference,
+          PSRApplicable = csf_psrapplicable,
+          ERProjectCategory = csf_erprojectcategory,
+          ParentProjectNumber = csf_parentprojectnumber,
+          GL2 = csf_gl2,
+          BronzeBatchId = as.numeric(bronze_batch_id),
+          BronzeLoadTs = as.POSIXct(bronze_load_ts, tz = "UTC"),
+          .keep = "none",
+          .before = everything()
+        )
+    },
+    error = function(e) {
+      log_etl_error(
+        api_name = API_NAME,
+        script_name = SCRIPT_NAME,
+        table_name = TABLE_NAME,
+        step = "data_wrangling",
+        condition = e
+      )
+      etl_error <<- e
+    }
   )
+}
 
 # dbRemoveTable(con, TARGET_TABLE)
-
 if (is.null(etl_error) && !dbExistsTable(con, TARGET_TABLE)) {
   sql <- glue::glue(
     "CREATE TABLE
@@ -326,104 +373,103 @@ if (is.null(etl_error) && !dbExistsTable(con, TARGET_TABLE)) {
     CONSTRAINT PK_silver_dim_project
           PRIMARY KEY CLUSTERED ({paste({TARGET_PRIMARY_KEY}, collapse = ', ')})
     );"
-)
+  )
+}
 
 # Database Transaction ####
 # Control database transaction to ensure all steps done together or not at all
 if (is.null(etl_error)) {
   transaction_started <- FALSE
 
-tryCatch(
-  {
-    dbBegin(con)
-    transaction_started <- TRUE
+  tryCatch(
+    {
+      dbBegin(con)
+      transaction_started <- TRUE
 
-    prior_n <- dbGetQuery(
-      con,
-      glue::glue("SELECT COUNT(*) AS n FROM {SCHEMA_NAME}.{TABLE_NAME}")
-    )$n
+      prior_n <- dbGetQuery(
+        con,
+        glue::glue("SELECT COUNT(*) AS n FROM {SCHEMA_NAME}.{TABLE_NAME}")
+      )$n
 
-    # Guard 1: nothing came back from bronze
-    if (nrow(data) == 0) {
-      stop(
-        "Bronze query returned 0 rows; aborting to protect the silver table."
+      # Guard 1: nothing came back from bronze
+      if (nrow(data) == 0) {
+        stop(
+          "Bronze query returned 0 rows; aborting to protect the silver table."
+        )
+      }
+
+      # Guard 2: suspiciously small load compared to what's there now
+      # (skipped on the first run, when the table is empty)
+      if (prior_n > 0 && nrow(data) < prior_n * MIN_ROW_RATIO) {
+        stop(sprintf(
+          "Partial load suspected: %d rows to load vs %d currently in silver (threshold %.0f%%).",
+          nrow(data),
+          prior_n,
+          MIN_ROW_RATIO * 100
+        ))
+      }
+
+      dbExecute(con, glue::glue("DELETE FROM {SCHEMA_NAME}.{TABLE_NAME}"))
+      dbAppendTable(con, TARGET_TABLE, data)
+
+      # Guard 3: confirm everything actually landed before committing
+      new_n <- dbGetQuery(
+        con,
+        glue::glue("SELECT COUNT(*) AS n FROM {SCHEMA_NAME}.{TABLE_NAME}")
+      )$n
+      if (new_n != nrow(data)) {
+        stop(sprintf(
+          "Row count mismatch after insert: expected %d, found %d.",
+          nrow(data),
+          new_n
+        ))
+      }
+      audit_row <<- tibble(
+        load_ts = as.POSIXct(task_start, tz = "UTC"),
+        batch_id = as.numeric(format(task_start, "%Y%m%d%H%M%S", tz = "UTC")),
+        source_system = API_NAME,
+        source_table = SOURCE_TABLE,
+        output_table = TABLE_NAME,
+        data_rows = nrow(data)
       )
-    }
 
-    # Guard 2: suspiciously small load compared to what's there now
-    # (skipped on the first run, when the table is empty)
-    if (prior_n > 0 && nrow(data) < prior_n * MIN_ROW_RATIO) {
-      stop(sprintf(
-        "Partial load suspected: %d rows to load vs %d currently in silver (threshold %.0f%%).",
-        nrow(data),
-        prior_n,
-        MIN_ROW_RATIO * 100
-      ))
-    }
+      # Complete the transaction
+      dbCommit(con)
+      transaction_started <- FALSE
+      cat(
+        "ETL complete — Audit Row Created:",
+        audit_row$data_rows,
+        " rows of data.",
+        "\n"
+      )
+    },
+    error = function(e) {
+      etl_error <<- e
 
-    dbExecute(con, glue::glue("DELETE FROM {SCHEMA_NAME}.{TABLE_NAME}"))
-    dbAppendTable(con, TARGET_TABLE, data)
-
-    # Guard 3: confirm everything actually landed before committing
-    new_n <- dbGetQuery(
-      con,
-      glue::glue("SELECT COUNT(*) AS n FROM {SCHEMA_NAME}.{TABLE_NAME}")
-    )$n
-    if (new_n != nrow(data)) {
-      stop(sprintf(
-        "Row count mismatch after insert: expected %d, found %d.",
-        nrow(data),
-        new_n
-      ))
-    }
-    audit_row <<- tibble(
-      load_ts = as.POSIXct(task_start, tz = "UTC"),
-      batch_id = as.numeric(format(task_start, "%Y%m%d%H%M%S", tz = "UTC")),
-      source_system = API_NAME,
-      source_table = SOURCE_TABLE,
-      output_table = TABLE_NAME,
-      data_rows = nrow(data)
-    )
-    dbCommit(con)
-    cat(
-      "ETL complete — Audit Row Created:",
-      audit_row$data_rows,
-      " rows of data.",
-      "\n"
-    )
-  },
-  error = function(e) {
-    etl_error <<- e
-
-    log_etl_error(
-      api_name = API_NAME,
-      script_name = SCRIPT_NAME,
-      table_name = TABLE_NAME,
-      step = "database_transaction",
-      condition = e
-    )
-
-    if (transaction_started) {
-      log_etl_process(
+      log_etl_error(
+        api_name = API_NAME,
         script_name = SCRIPT_NAME,
-        step = "Database_Rollback",
-        status = "START"
+        table_name = TABLE_NAME,
+        step = "database_transaction",
+        condition = e
       )
-      tryCatch(
-        dbRollback(con),
-        error = function(rollback_error) {
-          log_etl_error(
-            api_name = API_NAME,
-            script_name = SCRIPT_NAME,
-            table_name = TABLE_NAME,
-            step = "database_rollback",
-            condition = rollback_error
-          )
-        }
-      )
+
+      if (transaction_started) {
+        tryCatch(
+          dbRollback(con),
+          error = function(rollback_error) {
+            log_etl_error(
+              api_name = API_NAME,
+              script_name = SCRIPT_NAME,
+              table_name = TABLE_NAME,
+              step = "database_rollback",
+              condition = rollback_error
+            )
+          }
+        )
+      }
     }
-  }
-)
+  )
 }
 
 task_end <- Sys.time()
@@ -433,10 +479,6 @@ audit_row <- audit_row |>
   mutate(Duration = round(task_duration, digits = 2))
 
 DBI::dbAppendTable(con, AUDIT_TABLE, audit_row)
-
-if (exists("con", inherits = FALSE) && DBI::dbIsValid(con)) {
-  DBI::dbDisconnect(con)
-}
 
 if (is.null(etl_error)) {
   log_daily_etl_run(
@@ -461,4 +503,6 @@ if (is.null(etl_error)) {
   stop(etl_error)
 }
 
-
+if (exists("con", inherits = FALSE) && DBI::dbIsValid(con)) {
+  DBI::dbDisconnect(con)
+}

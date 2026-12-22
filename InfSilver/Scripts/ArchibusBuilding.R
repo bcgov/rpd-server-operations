@@ -57,6 +57,7 @@
 # For server logging
 # Begin timer
 task_start <- Sys.time()
+etl_error <- NULL
 
 # Setup necessary variables
 ETL_STATUS <- "TEST"
@@ -85,24 +86,39 @@ AUDIT_TABLE <- DBI::Id(schema = "ServerLogs", table = SCHEMA_NAME)
 MIN_ROW_RATIO <- 0.9 # abort if the new load is under 90% of the current row count
 
 # Connect to SQL database
-con <- dbConnect(
-  odbc(),
-  driver = "ODBC Driver 17 for SQL Server",
-  server = SQL_SERVER,
-  database = DB_NAME,
-  Trusted_Connection = "Yes"
-)
+if (is.null(etl_error)) {
+  tryCatch(
+    {
+      con <- dbConnect(
+        odbc(),
+        driver = "ODBC Driver 17 for SQL Server",
+        server = SQL_SERVER,
+        database = DB_NAME,
+        Trusted_Connection = "Yes"
+      )
+    },
+    error = function(e) {
+      log_etl_error(
+        api_name = API_NAME,
+        script_name = SCRIPT_NAME,
+        table_name = TABLE_NAME,
+        step = "database_connection",
+        condition = e
+      )
+      etl_error <<- e
+    }
+  )
+}
 
 # Query Datasets ####
-# query <- dbSendQuery(con, "SELECT * FROM InfBronze.archibus_bl")
-# BuildingData <- dbFetch(query, n = -1)
-# dbClearResult(query)
-# archibus_bl
-pk_cols <- paste(SOURCE_PRIMARY_KEY, collapse = ", ")
-query <- dbSendQuery(
-  con,
-  glue::glue(
-    "
+if (is.null(etl_error)) {
+  tryCatch(
+    {
+      pk_cols <- paste(SOURCE_PRIMARY_KEY, collapse = ", ")
+      query <- dbSendQuery(
+        con,
+        glue::glue(
+          "
   SELECT *
     FROM (
       SELECT
@@ -171,75 +187,103 @@ query <- dbSendQuery(
     ) ranked
   WHERE rn = 1
   "
+        )
+      )
+      bronze_data <- dbFetch(query, n = -1)
+      dbClearResult(query)
+    },
+    error = function(e) {
+      log_etl_error(
+        api_name = API_NAME,
+        script_name = SCRIPT_NAME,
+        table_name = TABLE_NAME,
+        step = "query_db",
+        condition = e
+      )
+      etl_error <<- e
+    }
   )
-)
+}
 
-bronze_data <- dbFetch(query, n = -1)
-dbClearResult(query)
-
-data <- bronze_data |>
-  select(-c(rn)) |>
-  # mutate(across(everything(), trimws)) |> # I haven't noticed any need to trim whitespace but maybe need at some point
-  mutate(
-    BuildingId = bl_bl_id_key,
-    PropertyId = bl_pr_id,
-    SiteId = bl_site_id,
-    Address = bl_address1,
-    City = bl_city_id,
-    Province = bl_state_id,
-    PostalCode = bl_zip,
-    Name = bl_name,
-    Tenure = bl_status,
-    PoBCStatus = bl_status_pobc,
-    FacilityType = bl_facility_type,
-    PrimaryUse = bl_primary_use,
-    StrategicClass = bl_strategic_class,
-    OccupancyStatus = bl_occ_status,
-    PricingMethod = bl_pricing_method,
-    AreaCommonUnoccupied = as.double(bl_area_bl_comn_nocup),
-    AreaCommonService = as.double(bl_area_bl_comn_serv),
-    AreaExteriorWall = as.double(bl_area_ext_wall),
-    AreaGrossInternal = as.double(bl_area_gross_int),
-    AreaLeaseNegotiated = as.double(bl_area_ls_negotiated),
-    AreaUnoccupied = as.double(bl_area_nocup),
-    AreaUnoccupiedCommon = as.double(bl_area_nocup_comn),
-    AreaUnoccupied_dp = as.double(bl_area_nocup_dp),
-    AreaOccupied = as.double(bl_area_ocup),
-    AreaOccupiedCommon = as.double(bl_area_ocup_comn),
-    AreaRemain = as.double(bl_area_remain),
-    AreaRentable = as.double(bl_area_rentable),
-    AreaRoom = as.double(bl_area_rm),
-    AreaRoomCommon = as.double(bl_area_rm_comn),
-    AreaRoom_dp = as.double(bl_area_rm_dp),
-    AreaService = as.double(bl_area_serv),
-    AreaUsable = as.double(bl_area_usable),
-    AreaVerticalPen = as.double(bl_area_vert_pen),
-    Comments = bl_comments,
-    Condition = bl_condition,
-    ConstructionType = bl_construction_type,
-    DateBuilding = as.POSIXct(bl_date_bl, tz = "UTC"),
-    DateBookValue = as.POSIXct(bl_date_book_val, tz = "UTC"),
-    BookValue = as.double(bl_value_book),
-    DateCostsStart = as.POSIXct(bl_date_costs_start, tz = "UTC"),
-    DateCostsEnd = as.POSIXct(bl_date_costs_end, tz = "UTC"),
-    DateEndPoBC = as.POSIXct(bl_date_end_pobc, tz = "UTC"),
-    DateStartPoBC = as.POSIXct(bl_date_start_pobc, tz = "UTC"),
-    DateMarketValue = as.POSIXct(bl_date_market_val, tz = "UTC"),
-    MarketValue = as.double(bl_value_market),
-    Latitude = as.double(bl_lat),
-    Longitude = as.double(bl_lon),
-    Option1 = bl_option1,
-    ExpectedLife = bl_qty_life_expect,
-    MamPredomUse = bl_mam_predom_use,
-    ServiceProvider = bl_serv_provider,
-    BronzeBatchId = as.numeric(bronze_batch_id),
-    BronzeLoadTs = as.POSIXct(bronze_load_ts, tz = "UTC"),
-    .keep = "none",
-    .before = everything()
+if (is.null(etl_error)) {
+  tryCatch(
+    {
+      data <- bronze_data |>
+        select(-c(rn)) |>
+        # mutate(across(everything(), trimws)) |> # I haven't noticed any need to trim whitespace but maybe need at some point
+        mutate(
+          BuildingId = bl_bl_id_key,
+          PropertyId = bl_pr_id,
+          SiteId = bl_site_id,
+          Address = bl_address1,
+          City = bl_city_id,
+          Province = bl_state_id,
+          PostalCode = bl_zip,
+          Name = bl_name,
+          Tenure = bl_status,
+          PoBCStatus = bl_status_pobc,
+          FacilityType = bl_facility_type,
+          PrimaryUse = bl_primary_use,
+          StrategicClass = bl_strategic_class,
+          OccupancyStatus = bl_occ_status,
+          PricingMethod = bl_pricing_method,
+          AreaCommonUnoccupied = as.double(bl_area_bl_comn_nocup),
+          AreaCommonService = as.double(bl_area_bl_comn_serv),
+          AreaExteriorWall = as.double(bl_area_ext_wall),
+          AreaGrossInternal = as.double(bl_area_gross_int),
+          AreaLeaseNegotiated = as.double(bl_area_ls_negotiated),
+          AreaUnoccupied = as.double(bl_area_nocup),
+          AreaUnoccupiedCommon = as.double(bl_area_nocup_comn),
+          AreaUnoccupied_dp = as.double(bl_area_nocup_dp),
+          AreaOccupied = as.double(bl_area_ocup),
+          AreaOccupiedCommon = as.double(bl_area_ocup_comn),
+          AreaRemain = as.double(bl_area_remain),
+          AreaRentable = as.double(bl_area_rentable),
+          AreaRoom = as.double(bl_area_rm),
+          AreaRoomCommon = as.double(bl_area_rm_comn),
+          AreaRoom_dp = as.double(bl_area_rm_dp),
+          AreaService = as.double(bl_area_serv),
+          AreaUsable = as.double(bl_area_usable),
+          AreaVerticalPen = as.double(bl_area_vert_pen),
+          Comments = bl_comments,
+          Condition = bl_condition,
+          ConstructionType = bl_construction_type,
+          DateBuilding = as.POSIXct(bl_date_bl, tz = "UTC"),
+          DateBookValue = as.POSIXct(bl_date_book_val, tz = "UTC"),
+          BookValue = as.double(bl_value_book),
+          DateCostsStart = as.POSIXct(bl_date_costs_start, tz = "UTC"),
+          DateCostsEnd = as.POSIXct(bl_date_costs_end, tz = "UTC"),
+          DateEndPoBC = as.POSIXct(bl_date_end_pobc, tz = "UTC"),
+          DateStartPoBC = as.POSIXct(bl_date_start_pobc, tz = "UTC"),
+          DateMarketValue = as.POSIXct(bl_date_market_val, tz = "UTC"),
+          MarketValue = as.double(bl_value_market),
+          Latitude = as.double(bl_lat),
+          Longitude = as.double(bl_lon),
+          Option1 = bl_option1,
+          ExpectedLife = bl_qty_life_expect,
+          MamPredomUse = bl_mam_predom_use,
+          ServiceProvider = bl_serv_provider,
+          BronzeBatchId = as.numeric(bronze_batch_id),
+          BronzeLoadTs = as.POSIXct(bronze_load_ts, tz = "UTC"),
+          .keep = "none",
+          .before = everything()
+        )
+    },
+    error = function(e) {
+      log_etl_error(
+        api_name = API_NAME,
+        script_name = SCRIPT_NAME,
+        table_name = TABLE_NAME,
+        step = "data_wrangling",
+        condition = e
+      )
+      etl_error <<- e
+    }
   )
+}
 
 # dbRemoveTable(con, TARGET_TABLE)
-if (!dbExistsTable(con, TARGET_TABLE)) {
+if (is.null(etl_error) && !dbExistsTable(con, TARGET_TABLE)) {
   sql <- glue::glue(
     "CREATE TABLE
     {SCHEMA_NAME}.{TABLE_NAME}
@@ -303,73 +347,101 @@ if (!dbExistsTable(con, TARGET_TABLE)) {
   dbExecute(con, sql)
 }
 
-etl_error <- NULL
+# Database Transaction ####
+# Control database transaction to ensure all steps done together or not at all
+if (is.null(etl_error)) {
+  transaction_started <- FALSE
 
-dbBegin(con)
+  tryCatch(
+    {
+      dbBegin(con)
+      transaction_started <- TRUE
 
-tryCatch(
-  {
-    prior_n <- dbGetQuery(
-      con,
-      glue::glue("SELECT COUNT(*) AS n FROM {SCHEMA_NAME}.{TABLE_NAME}")
-    )$n
+      prior_n <- dbGetQuery(
+        con,
+        glue::glue("SELECT COUNT(*) AS n FROM {SCHEMA_NAME}.{TABLE_NAME}")
+      )$n
 
-    # Guard 1: nothing came back from bronze
-    if (nrow(data) == 0) {
-      stop(
-        "Bronze query returned 0 rows; aborting to protect the silver table."
+      # Guard 1: nothing came back from bronze
+      if (nrow(data) == 0) {
+        stop(
+          "Bronze query returned 0 rows; aborting to protect the silver table."
+        )
+      }
+
+      # Guard 2: suspiciously small load compared to what's there now
+      # (skipped on the first run, when the table is empty)
+      if (prior_n > 0 && nrow(data) < prior_n * MIN_ROW_RATIO) {
+        stop(sprintf(
+          "Partial load suspected: %d rows to load vs %d currently in silver (threshold %.0f%%).",
+          nrow(data),
+          prior_n,
+          MIN_ROW_RATIO * 100
+        ))
+      }
+
+      dbExecute(con, glue::glue("DELETE FROM {SCHEMA_NAME}.{TABLE_NAME}"))
+      dbAppendTable(con, TARGET_TABLE, data)
+
+      # Guard 3: confirm everything actually landed before committing
+      new_n <- dbGetQuery(
+        con,
+        glue::glue("SELECT COUNT(*) AS n FROM {SCHEMA_NAME}.{TABLE_NAME}")
+      )$n
+      if (new_n != nrow(data)) {
+        stop(sprintf(
+          "Row count mismatch after insert: expected %d, found %d.",
+          nrow(data),
+          new_n
+        ))
+      }
+      audit_row <<- tibble(
+        load_ts = as.POSIXct(task_start, tz = "UTC"),
+        batch_id = as.numeric(format(task_start, "%Y%m%d%H%M%S", tz = "UTC")),
+        source_system = API_NAME,
+        source_table = SOURCE_TABLE,
+        output_table = TABLE_NAME,
+        data_rows = nrow(data)
       )
-    }
 
-    # Guard 2: suspiciously small load compared to what's there now
-    # (skipped on the first run, when the table is empty)
-    if (prior_n > 0 && nrow(data) < prior_n * MIN_ROW_RATIO) {
-      stop(sprintf(
-        "Partial load suspected: %d rows to load vs %d currently in silver (threshold %.0f%%).",
-        nrow(data),
-        prior_n,
-        MIN_ROW_RATIO * 100
-      ))
-    }
+      # Complete the transaction
+      dbCommit(con)
+      transaction_started <- FALSE
+      cat(
+        "ETL complete — Audit Row Created:",
+        audit_row$data_rows,
+        " rows of data.",
+        "\n"
+      )
+    },
+    error = function(e) {
+      etl_error <<- e
 
-    dbExecute(con, glue::glue("DELETE FROM {SCHEMA_NAME}.{TABLE_NAME}"))
-    dbAppendTable(con, TARGET_TABLE, data)
+      log_etl_error(
+        api_name = API_NAME,
+        script_name = SCRIPT_NAME,
+        table_name = TABLE_NAME,
+        step = "database_transaction",
+        condition = e
+      )
 
-    # Guard 3: confirm everything actually landed before committing
-    new_n <- dbGetQuery(
-      con,
-      glue::glue("SELECT COUNT(*) AS n FROM {SCHEMA_NAME}.{TABLE_NAME}")
-    )$n
-    if (new_n != nrow(data)) {
-      stop(sprintf(
-        "Row count mismatch after insert: expected %d, found %d.",
-        nrow(data),
-        new_n
-      ))
+      if (transaction_started) {
+        tryCatch(
+          dbRollback(con),
+          error = function(rollback_error) {
+            log_etl_error(
+              api_name = API_NAME,
+              script_name = SCRIPT_NAME,
+              table_name = TABLE_NAME,
+              step = "database_rollback",
+              condition = rollback_error
+            )
+          }
+        )
+      }
     }
-    audit_row <<- tibble(
-      load_ts = as.POSIXct(task_start, tz = "UTC"),
-      batch_id = as.numeric(format(task_start, "%Y%m%d%H%M%S", tz = "UTC")),
-      source_system = API_NAME,
-      source_table = SOURCE_TABLE,
-      output_table = TABLE_NAME,
-      data_rows = nrow(data)
-    )
-    dbCommit(con)
-    cat(
-      "ETL complete — Audit Row Created:",
-      audit_row$data_rows,
-      " rows of data.",
-      "\n"
-    )
-  },
-  error = function(e) {
-    dbRollback(con)
-    etl_error <<- e
-    # Good spot for the audit-table failure record once that's built
-    stop(e)
-  }
-)
+  )
+}
 
 task_end <- Sys.time()
 task_duration <- interval(task_start, task_end) / dseconds()
@@ -400,4 +472,8 @@ if (is.null(etl_error)) {
     message = substr(etl_error$message, 1, 500)
   )
   stop(etl_error)
+}
+
+if (exists("con", inherits = FALSE) && DBI::dbIsValid(con)) {
+  DBI::dbDisconnect(con)
 }

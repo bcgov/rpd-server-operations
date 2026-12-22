@@ -104,13 +104,15 @@ if (is.null(etl_error)) {
         Trusted_Connection = "Yes"
       )
 
-      dynamo <- dbConnect(
-        odbc(),
-        driver = "ODBC Driver 17 for SQL Server",
-        server = "dynamo.idir.bcgov\\CA_PRD",
-        database = "RPD",
-        Trusted_Connection = "Yes"
-      )
+      if (ETL_STATUS == "TEST") {
+        dynamo <- dbConnect(
+          odbc(),
+          driver = "ODBC Driver 17 for SQL Server",
+          server = "dynamo.idir.bcgov\\CA_PRD",
+          database = "RPD",
+          Trusted_Connection = "Yes"
+        )
+      }
     },
     error = function(e) {
       log_etl_error(
@@ -151,9 +153,15 @@ if (is.null(etl_error)) {
       PropertyData <- dbFetch(query, n = -1)
       dbClearResult(query)
 
-      query <- dbSendQuery(dynamo, "SELECT * FROM DATA_OWNER.RPD_LAND")
-      LandData <- dbFetch(query, n = -1)
-      dbClearResult(query)
+      if (ETL_STATUS == "PROD") {
+        query <- dbSendQuery(con, "SELECT * FROM DATA_OWNER.RPD_LAND")
+        LandData <- dbFetch(query, n = -1)
+        dbClearResult(query)
+      } else {
+        query <- dbSendQuery(dynamo, "SELECT * FROM DATA_OWNER.RPD_LAND")
+        LandData <- dbFetch(query, n = -1)
+        dbClearResult(query)
+      }
 
       Lands <- LandData |>
         select(
@@ -500,7 +508,6 @@ if (is.null(etl_error) && !dbExistsTable(con, TARGET_TABLE)) {
 
 # Database Transaction ####
 # Control database transaction to ensure all steps done together or not at all
-
 if (is.null(etl_error)) {
   transaction_started <- FALSE
 
@@ -671,14 +678,6 @@ if (is.null(etl_error)) {
 task_end <- Sys.time()
 task_duration <- interval(task_start, task_end) / dseconds()
 
-if (exists("con", inherits = FALSE) && DBI::dbIsValid(con)) {
-  DBI::dbDisconnect(con)
-}
-
-if (exists("dynamo", inherits = FALSE) && DBI::dbIsValid(dynamo)) {
-  DBI::dbDisconnect(dynamo)
-}
-
 if (is.null(etl_error)) {
   log_daily_etl_run(
     api_name = API_NAME,
@@ -691,6 +690,14 @@ if (is.null(etl_error)) {
     n_deleted = NA,
     message = "ETL completed successfully"
   )
+
+  if (exists("con", inherits = FALSE) && DBI::dbIsValid(con)) {
+    DBI::dbDisconnect(con)
+  }
+
+  if (exists("dynamo", inherits = FALSE) && DBI::dbIsValid(dynamo)) {
+    DBI::dbDisconnect(dynamo)
+  }
 } else {
   log_daily_etl_run(
     api_name = API_NAME,
@@ -699,6 +706,15 @@ if (is.null(etl_error)) {
     status = "FAILURE",
     message = substr(etl_error$message, 1, 500)
   )
+
+  if (exists("con", inherits = FALSE) && DBI::dbIsValid(con)) {
+    DBI::dbDisconnect(con)
+  }
+
+  if (exists("dynamo", inherits = FALSE) && DBI::dbIsValid(dynamo)) {
+    DBI::dbDisconnect(dynamo)
+  }
+
   stop(etl_error)
 }
 

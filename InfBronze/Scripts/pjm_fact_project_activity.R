@@ -81,6 +81,7 @@
 # For server logging
 # Begin timer
 task_start <- Sys.time()
+etl_error <- NULL
 
 # Setup necessary variables
 ETL_STATUS <- "TEST"
@@ -108,20 +109,54 @@ AUDIT_TABLE <- DBI::Id(schema = "ServerLogs", table = SCHEMA_NAME)
 CHECK_MISSING <- FALSE
 
 # Connect to SQL database
-con <- dbConnect(
-  odbc(),
-  driver = "ODBC Driver 17 for SQL Server",
-  server = SQL_SERVER,
-  database = DB_NAME,
-  Trusted_Connection = "Yes"
-)
+if (is.null(etl_error)) {
+  tryCatch(
+    {
+      con <- dbConnect(
+        odbc(),
+        driver = "ODBC Driver 17 for SQL Server",
+        server = SQL_SERVER,
+        database = DB_NAME,
+        Trusted_Connection = "Yes"
+      )
+    },
+    error = function(e) {
+      log_etl_error(
+        api_name = API_NAME,
+        script_name = SCRIPT_NAME,
+        table_name = TABLE_NAME,
+        step = "database_connection",
+        condition = e
+      )
+      etl_error <<- e
+    }
+  )
+}
 
-raw_data <- call_cbre_api(
-  CBRE_TABLE_NAME,
-  start_time = etl_window$cbre_start_time,
-  end_time = etl_window$cbre_end_time
-)
+# Query CBRE API ####
+if (is.null(etl_error)) {
+  raw_data <- tryCatch(
+    {
+      call_cbre_api(
+        CBRE_TABLE_NAME,
+        start_time = etl_window$cbre_start_time,
+        end_time = etl_window$cbre_end_time
+      )
+    },
+    error = function(e) {
+      log_etl_error(
+        api_name = API_NAME,
+        script_name = SCRIPT_NAME,
+        table_name = TABLE_NAME,
+        step = "API_Extraction",
+        condition = e
+      )
+      stop(e)
+    }
+  )
+}
 
+# Handle responses
 if (raw_data$status == "partial") {
   # True API/network failure
   error_msg <- paste0(
@@ -129,20 +164,26 @@ if (raw_data$status == "partial") {
     CBRE_TABLE_NAME,
     "' ",
     "(window ",
-    etl_window$start_time,
+    etl_window$cbre_start_time,
     " to ",
-    etl_window$end_time,
+    etl_window$cbre_end_time,
     "): ",
     raw_data$error
   )
+
   log_daily_etl_run(
     api_name = API_NAME,
     script_name = SCRIPT_NAME,
     table_name = TABLE_NAME,
-    duration = as.numeric(difftime(Sys.time(), task_start, units = "secs")),
+    duration = as.numeric(difftime(
+      Sys.time(),
+      task_start,
+      units = "secs"
+    )),
     status = "FAILURE",
     message = error_msg
   )
+
   stop(error_msg)
 }
 
@@ -150,23 +191,29 @@ if (raw_data$status == "no_data") {
   # API succeeded, nothing to load
   no_data_msg <- paste0(
     "No data returned from API for window ",
-    etl_window$start_time,
+    etl_window$cbre_start_time,
     " to ",
-    etl_window$end_time
+    etl_window$cbre_end_time
   )
-  cat(no_data_msg, "— nothing to load. Exiting gracefully.\n")
+
   log_daily_etl_run(
     api_name = API_NAME,
     script_name = SCRIPT_NAME,
     table_name = TABLE_NAME,
-    duration = as.numeric(difftime(Sys.time(), task_start, units = "secs")),
+    duration = as.numeric(difftime(
+      Sys.time(),
+      task_start,
+      units = "secs"
+    )),
     status = "NO_DATA",
     message = no_data_msg
   )
+
   cond <- structure(
-    class = c("no_data_condition", "condition"),
-    list(message = no_data_msg)
+    list(message = no_data_msg),
+    class = c("no_data_condition", "condition")
   )
+
   stop(cond)
 }
 
@@ -179,7 +226,7 @@ EXCLUDED_FROM_HASH <- c(
 )
 
 # dbRemoveTable(con, TARGET_TABLE)
-if (!dbExistsTable(con, TARGET_TABLE)) {
+if (is.null(etl_error) && !dbExistsTable(con, TARGET_TABLE)) {
   sql <- glue::glue(
     "CREATE TABLE
     {SCHEMA_NAME}.{TABLE_NAME}
@@ -233,73 +280,72 @@ if (!dbExistsTable(con, TARGET_TABLE)) {
   dbExecute(con, sql)
 }
 
-etl_error <- NULL
-
 # Hash and Classify Data ####
-tryCatch(
-  {
-    data <- raw_data |>
-      purrr::pluck("data")
-
-    tracked_cols <- get_tracked_cols(data, EXCLUDED_FROM_HASH)
-
-    hashed <- data |>
-      add_row_hash(PRIMARY_KEY, tracked_cols) |>
-      mutate(
-        bronze_load_ts = as.POSIXct(task_start, tz = "UTC"),
-        bronze_batch_id = BATCH_ID
-      )
-
-    classified_data <- classify_incoming(
-      hashed,
-      con,
-      SCHEMA_NAME,
-      TABLE_NAME,
-      PRIMARY_KEY
-    )
-  },
-  error = function(e) {
-    log_etl_error(
-      api_name = API_NAME,
-      script_name = SCRIPT_NAME,
-      table_name = TABLE_NAME,
-      step = "hash_classify",
-      condition = e
-    )
-    etl_error <<- e
-  }
-)
-
-# Check for Existing Data not in current API pull ####
 if (is.null(etl_error)) {
-  if (CHECK_MISSING) {
-    tryCatch(
-      {
-        missing <- find_missing_from_pull(
-          hashed,
-          con,
-          SCHEMA_NAME,
-          TABLE_NAME,
-          PRIMARY_KEY,
-          status_col = STATUS_VALUE,
-          task_start,
-          BATCH_ID
+  tryCatch(
+    {
+      data <- raw_data |>
+        purrr::pluck("data")
+
+      tracked_cols <- get_tracked_cols(data, EXCLUDED_FROM_HASH)
+
+      hashed <- data |>
+        add_row_hash(PRIMARY_KEY, tracked_cols) |>
+        mutate(
+          bronze_load_ts = as.POSIXct(task_start, tz = "UTC"),
+          bronze_batch_id = BATCH_ID
         )
-      },
-      error = function(e) {
-        log_etl_error(
-          api_name = API_NAME,
-          script_name = SCRIPT_NAME,
-          table_name = TABLE_NAME,
-          step = "find_missing",
-          condition = e
-        )
-        etl_error <<- e
-      }
-    )
-  }
+
+      classified_data <- classify_incoming(
+        hashed,
+        con,
+        SCHEMA_NAME,
+        TABLE_NAME,
+        PRIMARY_KEY
+      )
+    },
+    error = function(e) {
+      log_etl_error(
+        api_name = API_NAME,
+        script_name = SCRIPT_NAME,
+        table_name = TABLE_NAME,
+        step = "hash_classify",
+        condition = e
+      )
+      etl_error <<- e
+    }
+  )
 }
 
+# Check for Existing Data not in current API pull ####
+if (is.null(etl_error) && CHECK_MISSING) {
+  tryCatch(
+    {
+      missing <- find_missing_from_pull(
+        hashed,
+        con,
+        SCHEMA_NAME,
+        TABLE_NAME,
+        PRIMARY_KEY,
+        status_col = STATUS_VALUE,
+        task_start,
+        BATCH_ID
+      )
+    },
+    error = function(e) {
+      log_etl_error(
+        api_name = API_NAME,
+        script_name = SCRIPT_NAME,
+        table_name = TABLE_NAME,
+        step = "find_missing",
+        condition = e
+      )
+      etl_error <<- e
+    }
+  )
+}
+
+# Apply Hash Gate ####
 if (is.null(etl_error)) {
   tryCatch(
     {
@@ -374,4 +420,8 @@ if (is.null(etl_error)) {
     message = substr(etl_error$message, 1, 500)
   )
   stop(etl_error)
+}
+
+if (exists("con", inherits = FALSE) && DBI::dbIsValid(con)) {
+  DBI::dbDisconnect(con)
 }

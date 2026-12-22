@@ -40,7 +40,7 @@ if (warned) {
   Sys.setenv(TZ = "Etc/GMT+7")
   log_etl_warning(
     api_name = "CBRE",
-    script_name = "INF-SILVER-Orchestrator",
+    script_name = "INF-GOLD-Orchestrator",
     table_name = "NA",
     step = "Timezone Check",
     message = msg
@@ -66,29 +66,6 @@ for (script in scripts) {
   script_path <- here::here(script)
 
   results[[script]] <- run_etl_script(script_path)
-
-  cat(
-    "\n",
-    basename(script),
-    " | Status: ",
-    results[[script]]$status,
-    " | Duration: ",
-    round(results[[script]]$duration, 2),
-    "s",
-    " | Memory before: ",
-    results[[script]]$memory_before_mb,
-    " MB",
-    " | Memory peak: ",
-    results[[script]]$memory_peak_mb,
-    " MB",
-    " | Memory after: ",
-    results[[script]]$memory_after_mb,
-    " MB",
-    " | Change: ",
-    results[[script]]$memory_change_mb,
-    " MB\n",
-    sep = ""
-  )
 
   if (results[[script]]$status == "ERROR") {
     cat("Error:", results[[script]]$message, "\n")
