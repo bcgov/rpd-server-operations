@@ -13,7 +13,7 @@
 #'
 #' @source CBRE API archibus_company entity
 #'
-#' @databaselocation Windfarm
+#' @databaselocation Dynamo
 #'
 #' @load_type Incremental append with hash-based change detection
 #' @grain One row per company record version per bronze load timestamp

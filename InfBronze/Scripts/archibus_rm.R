@@ -13,7 +13,7 @@
 #'
 #' @source CBRE API archibus_rm entity
 #'
-#' @databaselocation Windfarm
+#' @databaselocation Dynamo
 #'
 #' @load_type Incremental append with hash-based change detection
 #' @grain One row per room record version per bronze load timestamp

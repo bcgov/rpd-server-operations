@@ -13,7 +13,7 @@
 #'
 #' @source CBRE Project Management fact_project entity
 #'
-#' @databaselocation Windfarm
+#' @databaselocation Dynamo
 #'
 #' @load_type Incremental historized load
 #' @grain One row per project record version

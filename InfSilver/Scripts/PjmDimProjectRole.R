@@ -13,7 +13,7 @@
 #'
 #' @source InfBronze.pjm_dim_project_role
 #'
-#' @databaselocation Windfarm
+#' @databaselocation Dynamo
 #'
 #' @load_type Full refresh from latest Bronze records
 #' @grain One row per project role
@@ -57,7 +57,7 @@ task_start <- Sys.time()
 etl_error <- NULL
 
 # Setup necessary variables
-ETL_STATUS <- "TEST"
+ETL_STATUS <- "Dynamo"
 SQL_SERVER <- if (ETL_STATUS == "PROD") {
   "dynamo.idir.bcgov\\CA_PRD"
 } else {
