@@ -51,12 +51,12 @@ orchestrator_start <- Sys.time()
 ORCHESTRATOR_NAME <- "CBRE-GOLD-ORCHESTRATOR"
 
 scripts <- c(
-  "CBRE/Gold/Scripts/ActivityCodeReport.R",
+  # "CBRE/Gold/Scripts/ActivityCodeReport.R",
   "CBRE/Gold/Scripts/FacilityDetail.R",
-  "CBRE/Gold/Scripts/ORG2000.R",
-  "CBRE/Gold/Scripts/PORT_ProjectCosts.R",
-  "CBRE/Gold/Scripts/PORT_WorkOrders.R",
-  "CBRE/Gold/Scripts/PRR2015.R",
+  # "CBRE/Gold/Scripts/ORG2000.R",
+  # "CBRE/Gold/Scripts/PORT_ProjectCosts.R",
+  # "CBRE/Gold/Scripts/PORT_WorkOrders.R",
+  # "CBRE/Gold/Scripts/PRR2015.R",
   "CBRE/Gold/Scripts/SpaceAllocation.R"
 )
 
