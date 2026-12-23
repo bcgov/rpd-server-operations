@@ -46,9 +46,6 @@
 #' @column BudgetApproved Approved budget amount
 #' @column BudgetEstimated Estimated budget amount
 #' @column BudgetContractApproved Approved contract budget amount
-#' @column PaidAmount Total paid amount
-#' @column RetainedAmount Total retained amount
-#' @column InvoicedAmount Total invoiced amount
 #' @column FinalCostAnticipated Anticipated final project cost
 #' @column BronzeBatchId Source Bronze batch identifier
 #' @column BronzeLoadTs Timestamp of the Bronze record version selected

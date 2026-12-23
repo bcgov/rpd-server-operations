@@ -1,3 +1,80 @@
+#' @title archibus_invoice
+#'
+#' @description
+#' Loads invoice records from a CBRE-generated CSV attachment retrieved through
+#' Microsoft Graph into the Bronze layer. The script extracts invoice financial
+#' and operational attributes, computes row-level hashes to detect changes,
+#' classifies incoming records as new, changed or unchanged, and appends
+#' historical versions to support Bronze layer auditing and change tracking.
+#'
+#' @database BuildingIntelligence
+#' @schema InfBronze
+#' @table archibus_invoice
+#'
+#' @source CBRE emailed CSV attachment containing archibus_invoice records
+#'
+#' @databaselocation Dynamo
+#'
+#' @load_type Incremental append with hash-based change detection
+#' @grain One row per invoice record version per bronze load timestamp
+#'
+#' @filters Email messages are filtered to the current UTC date and subjects
+#'   containing "invoice"
+#' @filters The invoice_invoice_id_key business key is excluded from row-hash
+#'   calculations to avoid false-positive change detection
+#' @filters Missing records from the current source extract are identified and
+#'   logged separately for downstream processing
+#'
+#' @column invoice_invoice_id_key Source-system invoice identifier and primary
+#'   business key
+#' @column invoice_invoice_id Source-system invoice reference identifier
+#' @column invoice_description Source-system invoice description
+#' @column invoice_status Source-system invoice status
+#' @column invoice_company Source-system company identifier associated with
+#'   the invoice
+#' @column invoice_date_sent Date the invoice was sent
+#' @column invoice_date_expected_rec Expected receipt date
+#' @column invoice_terms Source-system invoice payment terms
+#' @column invoice_amount_billed Billed invoice amount
+#' @column invoice_amount_billed_total Total billed amount
+#' @column invoice_amount_approved Approved invoice amount
+#' @column invoice_amount_reimbursable Reimbursable invoice amount
+#' @column invoice_amount_closed Closed invoice amount
+#' @column invoice_amount_tax Invoice tax amount
+#' @column invoice_tax_rate Invoice tax rate
+#' @column invoice_qty_invoiced Quantity invoiced
+#' @column invoice_qty_received Quantity received
+#' @column invoice_qty_accepted Quantity accepted
+#' @column row_hash MD5 hash of tracked business attributes used for change
+#'   detection
+#' @column bronze_batch_id ETL batch identifier for the load execution
+#' @column bronze_load_ts UTC timestamp when the Bronze record version was loaded
+#'
+#' @notes
+#' Data is sourced from a CBRE-generated CSV attachment delivered to the
+#' RPD.SpBooking mailbox and retrieved using Microsoft Graph.
+#'
+#' The script searches the 30 most recent inbox messages, selects messages
+#' received on the current UTC date with "invoice" in the subject, and
+#' processes the first attachment from the selected message.
+#'
+#' Source column names are normalized by replacing periods with underscores
+#' before loading.
+#'
+#' Invoice records include financial amounts, quantities, tax components,
+#' payment terms, and operational status information. Additional financial
+#' attributes are retained in the table schema.
+#'
+#' A hash-gating process classifies rows as New, Changed, or Unchanged before
+#' loading. Historical versions are retained through the composite primary key
+#' of (invoice_invoice_id_key, bronze_load_ts).
+#'
+#' Missing records from the source extract are identified during processing
+#' and recorded in the ETL audit results for downstream reconciliation.
+#'
+#' @owner David Rattray
+#' @last_reviewed 2026-12-23
+
 # For server logging
 # Begin timer
 task_start <- Sys.time()
@@ -300,7 +377,7 @@ task_duration <- interval(task_start, task_end) / dseconds()
 
 
 if (is.null(etl_error)) {
-  if(!CHECK_MISSING) {
+  if (!CHECK_MISSING) {
     log_daily_etl_run(
       api_name = API_NAME,
       script_name = SCRIPT_NAME,
@@ -332,7 +409,6 @@ if (is.null(etl_error)) {
 
   # Unset proxy environment variable
   Sys.unsetenv("HTTPS_PROXY")
-
 } else {
   log_daily_etl_run(
     api_name = API_NAME,

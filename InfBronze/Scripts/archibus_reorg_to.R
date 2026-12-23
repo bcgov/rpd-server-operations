@@ -1,3 +1,72 @@
+#' @title archibus_reorg_to
+#'
+#' @description
+#' Loads company reorganization mapping records from a CBRE-generated CSV
+#' attachment retrieved through Microsoft Graph into the Bronze layer.
+#' The script captures relationships between existing and new company
+#' identifiers, computes row-level hashes to detect changes, classifies
+#' incoming records as new, changed or unchanged, and appends historical
+#' versions to support Bronze layer auditing and change tracking.
+#'
+#' @database BuildingIntelligence
+#' @schema InfBronze
+#' @table archibus_reorg_to
+#'
+#' @source CBRE emailed CSV attachment containing archibus_reorg_to records
+#'
+#' @databaselocation Dynamo
+#'
+#' @load_type Incremental append with hash-based change detection
+#' @grain One row per company reorganization relationship version per bronze
+#'   load timestamp
+#'
+#' @filters Email messages are filtered to the current UTC date and subjects
+#'   containing "reorg_to"
+#' @filters The reorg_to_company_key and reorg_to_company_new_key business keys
+#'   are excluded from row-hash calculations to avoid false-positive change
+#'   detection
+#' @filters Missing records from the current source extract are identified and
+#'   logged separately for downstream processing
+#'
+#' @column reorg_to_company_key Source-system identifier for the original company
+#'   in the reorganization relationship
+#' @column reorg_to_company_new_key Source-system identifier for the new company
+#'   in the reorganization relationship
+#' @column reorg_to_company Original company reference value
+#' @column reorg_to_company_new New company reference value
+#' @column reorg_to_project_id Source-system project identifier associated with
+#'   the reorganization relationship
+#' @column reorg_to_project_id_key Source-system project business key associated
+#'   with the reorganization relationship
+#' @column row_hash MD5 hash of tracked business attributes used for change
+#'   detection
+#' @column bronze_batch_id ETL batch identifier for the load execution
+#' @column bronze_load_ts UTC timestamp when the Bronze record version was loaded
+#'
+#' @notes
+#' Data is sourced from a CBRE-generated CSV attachment delivered to the
+#' RPD.SpBooking mailbox and retrieved using Microsoft Graph.
+#'
+#' The script searches the 30 most recent inbox messages, selects messages
+#' received on the current UTC date with "reorg_to" in the subject, and
+#' processes the first attachment from the selected message.
+#'
+#' Source column names are explicitly renamed from their period-delimited
+#' CBRE field names to underscore-delimited SQL column names.
+#'
+#' A hash-gating process classifies rows as New, Changed, or Unchanged before
+#' loading. Historical versions are retained through the composite primary key
+#' of (reorg_to_company_key, reorg_to_company_new_key, bronze_load_ts).
+#'
+#' Both company business keys are excluded from the row-hash calculation,
+#' while the remaining source attributes are tracked for changes.
+#'
+#' Missing records from the source extract are identified during processing
+#' and recorded in the ETL audit results for downstream reconciliation.
+#'
+#' @owner David Rattray
+#' @last_reviewed 2026-12-23
+
 # For server logging
 # Begin timer
 task_start <- Sys.time()
@@ -286,7 +355,7 @@ task_end <- Sys.time()
 task_duration <- interval(task_start, task_end) / dseconds()
 
 if (is.null(etl_error)) {
-  if(!CHECK_MISSING) {
+  if (!CHECK_MISSING) {
     log_daily_etl_run(
       api_name = API_NAME,
       script_name = SCRIPT_NAME,
@@ -318,7 +387,6 @@ if (is.null(etl_error)) {
 
   # Unset proxy environment variable
   Sys.unsetenv("HTTPS_PROXY")
-
 } else {
   log_daily_etl_run(
     api_name = API_NAME,
@@ -337,5 +405,3 @@ if (is.null(etl_error)) {
 
   stop(etl_error)
 }
-
-

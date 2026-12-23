@@ -93,24 +93,22 @@ parse_header <- function(path) {
 
 # ---- Code inspection -----------------------------------------------------
 
-# Columns from the first CREATE TABLE statement in the script.
-parse_create_table <- function(code) {
-  start <- grep("CREATE TABLE", code, ignore.case = TRUE)[1]
-  if (is.na(start) || start == length(code)) {
-    return(NULL)
-  }
-
+# Extract SQL column definitions from a character vector.
+parse_sql_columns <- function(lines) {
   pat <- paste0(
     "^\\s*([A-Za-z_][A-Za-z0-9_]*)\\s+",
     "([A-Za-z0-9_]+(\\s*\\([0-9, ]+\\))?)\\s*",
     "(NOT NULL|NULL)?\\s*,?\\s*$"
   )
+
   name <- type <- nullable <- character()
-  for (ln in code[(start + 1L):length(code)]) {
-    if (grepl("\\)\\s*;", ln)) {
-      break
-    }
-    m <- regmatches(ln, regexec(pat, ln, ignore.case = TRUE))[[1]]
+
+  for (ln in lines) {
+    m <- regmatches(
+      ln,
+      regexec(pat, ln, ignore.case = TRUE)
+    )[[1]]
+
     if (length(m) == 5L) {
       name <- c(name, m[2])
       type <- c(type, toupper(gsub("\\s+", "", m[3])))
@@ -120,15 +118,129 @@ parse_create_table <- function(code) {
       )
     }
   }
+
   if (!length(name)) {
     return(NULL)
   }
+
   data.frame(
     name = name,
     type = type,
     nullable = nullable,
     stringsAsFactors = FALSE
   )
+}
+
+# Columns from CREATE TABLE statements, including reusable
+# column definition variables referenced through paste0().
+parse_create_table <- function(code) {
+  # Identify CREATE TABLE statements.
+  create_lines <- grep(
+    "CREATE TABLE",
+    code,
+    ignore.case = TRUE
+  )
+
+  if (!length(create_lines)) {
+    return(NULL)
+  }
+
+  # First try the existing inline CREATE TABLE pattern.
+  for (start in create_lines) {
+    if (start >= length(code)) {
+      next
+    }
+
+    end <- grep(
+      "\\)\\s*;",
+      code[(start + 1L):length(code)]
+    )
+
+    if (!length(end)) {
+      next
+    }
+
+    end <- start + end[1]
+
+    columns <- parse_sql_columns(
+      code[(start + 1L):(end - 1L)]
+    )
+
+    if (!is.null(columns)) {
+      return(columns)
+    }
+  }
+
+  # Fallback: reusable column definitions.
+  # Find assignments such as:
+  #
+  # col_defs <- "
+  #   BuildingId NVARCHAR(15) NOT NULL,
+  #   RoomArea DECIMAL(18,2) NULL
+  # "
+
+  assignment_pat <- paste0(
+    "^\\s*([A-Za-z_][A-Za-z0-9_]*)",
+    "\\s*<-\\s*['\"]\\s*$"
+  )
+
+  for (i in seq_along(code)) {
+    m <- regmatches(
+      code[i],
+      regexec(assignment_pat, code[i])
+    )[[1]]
+
+    if (length(m) != 2L) {
+      next
+    }
+
+    variable <- m[2]
+
+    # Only consider variables referenced in a CREATE TABLE
+    # expression following the CREATE TABLE keyword.
+    referenced <- any(vapply(
+      create_lines,
+      function(start) {
+        end <- min(start + 15L, length(code))
+
+        any(grepl(
+          paste0("\\b", variable, "\\b"),
+          code[start:end]
+        ))
+      },
+      logical(1)
+    ))
+
+    if (!referenced) {
+      next
+    }
+
+    # Find the closing quote of the multiline assignment.
+    if (i >= length(code)) {
+      next
+    }
+
+    closing <- grep(
+      "^\\s*['\"]\\s*$",
+      code[(i + 1L):length(code)]
+    )
+
+    if (!length(closing)) {
+      next
+    }
+
+    end <- i + closing[1]
+
+    columns <- parse_sql_columns(
+      code[(i + 1L):(end - 1L)]
+    )
+
+    if (!is.null(columns)) {
+      return(columns)
+    }
+  }
+
+  NULL
 }
 
 # Schema.Table names that follow FROM / JOIN in the code (comments ignored).

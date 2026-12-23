@@ -1,3 +1,62 @@
+#' @title archibus_budget
+#'
+#' @description
+#' Loads budget records from a CBRE-generated CSV attachment retrieved through
+#' Microsoft Graph into the Bronze layer. The script identifies the current
+#' budget extract, computes row-level hashes to detect changes, classifies
+#' incoming records as new, changed or unchanged, and appends historical
+#' versions to support Bronze layer auditing and change tracking.
+#'
+#' @database BuildingIntelligence
+#' @schema InfBronze
+#' @table archibus_budget
+#'
+#' @source CBRE emailed CSV attachment containing archibus_budget records
+#'
+#' @databaselocation Dynamo
+#'
+#' @load_type Incremental append with hash-based change detection
+#' @grain One row per budget record version per bronze load timestamp
+#'
+#' @filters Email messages are filtered to the current UTC date and subjects
+#'   containing "budget"
+#' @filters The budget_budget_id_key business key is excluded from row-hash
+#'   calculations to avoid false-positive change detection
+#' @filters Missing records from the current source extract are identified and
+#'   logged separately for downstream processing
+#'
+#' @column budget_budget_id_key Source-system budget identifier and primary
+#'   business key
+#' @column budget_date_start Budget start date
+#' @column budget_date_end Budget end date
+#' @column budget_status Source-system budget status
+#' @column budget_description Source-system budget description
+#' @column row_hash MD5 hash of tracked business attributes used for change
+#'   detection
+#' @column bronze_batch_id ETL batch identifier for the load execution
+#' @column bronze_load_ts UTC timestamp when the Bronze record version was loaded
+#'
+#' @notes
+#' Data is sourced from a CBRE-generated CSV attachment delivered to the
+#' RPD.SpBooking mailbox and retrieved using Microsoft Graph.
+#'
+#' The script searches the 30 most recent inbox messages, selects messages
+#' received on the current UTC date with "budget" in the subject, and
+#' processes the first attachment from the selected message.
+#'
+#' Source column names are normalized by replacing periods with underscores
+#' before loading.
+#'
+#' A hash-gating process classifies rows as New, Changed, or Unchanged before
+#' loading. Historical versions are retained through the composite primary key
+#' of (budget_budget_id_key, bronze_load_ts).
+#'
+#' Missing records from the source extract are identified during processing
+#' and recorded in the ETL audit results for downstream reconciliation.
+#'
+#' @owner David Rattray
+#' @last_reviewed 2026-12-23
+
 # For server logging
 # Begin timer
 task_start <- Sys.time()
@@ -281,7 +340,7 @@ task_duration <- interval(task_start, task_end) / dseconds()
 
 
 if (is.null(etl_error)) {
-  if(!CHECK_MISSING) {
+  if (!CHECK_MISSING) {
     log_daily_etl_run(
       api_name = API_NAME,
       script_name = SCRIPT_NAME,
@@ -313,8 +372,6 @@ if (is.null(etl_error)) {
 
   # Unset proxy environment variable
   Sys.unsetenv("HTTPS_PROXY")
-
-
 } else {
   log_daily_etl_run(
     api_name = API_NAME,
@@ -331,7 +388,5 @@ if (is.null(etl_error)) {
   # Unset proxy environment variable
   Sys.unsetenv("HTTPS_PROXY")
 
-
   stop(etl_error)
 }
-
