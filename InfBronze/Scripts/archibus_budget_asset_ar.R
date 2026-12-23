@@ -265,7 +265,7 @@ if (is.null(etl_error)) {
 
 # Check Missing Data ####
 # Values in the database that don't exist in current API load
-if (is.null(etl_error && CHECK_MISSING)) {
+if (is.null(etl_error) && CHECK_MISSING) {
   tryCatch(
     {
       missing <- find_missing_from_pull(
@@ -355,19 +355,37 @@ if (is.null(etl_error)) {
 task_end <- Sys.time()
 task_duration <- interval(task_start, task_end) / dseconds()
 
-
 if (is.null(etl_error)) {
-  log_daily_etl_run(
-    api_name = API_NAME,
-    script_name = SCRIPT_NAME,
-    table_name = TABLE_NAME,
-    duration = task_duration,
-    status = "SUCCESS",
-    n_inserted = audit_row$New,
-    n_updated = audit_row$Changed,
-    n_deleted = nrow(missing),
-    message = "ETL completed successfully"
-  )
+  if(!CHECK_MISSING) {
+    log_daily_etl_run(
+      api_name = API_NAME,
+      script_name = SCRIPT_NAME,
+      table_name = TABLE_NAME,
+      duration = task_duration,
+      status = "SUCCESS",
+      n_inserted = audit_row$New,
+      n_updated = audit_row$Changed,
+      n_deleted = 0,
+      message = "ETL completed successfully"
+    )
+  } else {
+    log_daily_etl_run(
+      api_name = API_NAME,
+      script_name = SCRIPT_NAME,
+      table_name = TABLE_NAME,
+      duration = task_duration,
+      status = "SUCCESS",
+      n_inserted = audit_row$New,
+      n_updated = audit_row$Changed,
+      n_deleted = nrow(missing),
+      message = "ETL completed successfully"
+    )
+  }
+
+  if (exists("con", inherits = FALSE) && DBI::dbIsValid(con)) {
+    DBI::dbDisconnect(con)
+  }
+
 } else {
   log_daily_etl_run(
     api_name = API_NAME,
@@ -376,9 +394,10 @@ if (is.null(etl_error)) {
     status = "FAILURE",
     message = substr(etl_error$message, 1, 500)
   )
-  stop(etl_error)
-}
 
-if (exists("con", inherits = FALSE) && DBI::dbIsValid(con)) {
-  DBI::dbDisconnect(con)
+  if (exists("con", inherits = FALSE) && DBI::dbIsValid(con)) {
+    DBI::dbDisconnect(con)
+  }
+
+  stop(etl_error)
 }
