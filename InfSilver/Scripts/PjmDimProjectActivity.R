@@ -213,72 +213,374 @@ if (is.null(etl_error) && !dbExistsTable(con, TARGET_TABLE)) {
   dbExecute(con, sql)
 }
 
-# Database Transaction ####
-# Control database transaction to ensure all steps done together or not at all
+# Database Staging Transaction ####
 if (is.null(etl_error)) {
-  transaction_started <- FALSE
+  log_etl_process(
+    script_name = SCRIPT_NAME,
+    step = "Database_Staging",
+    status = "START"
+  )
+}
 
+if (is.null(etl_error)) {
   tryCatch(
     {
-      dbBegin(con)
-      transaction_started <- TRUE
-
-      prior_n <- dbGetQuery(
-        con,
-        glue::glue("SELECT COUNT(*) AS n FROM {SCHEMA_NAME}.{TABLE_NAME}")
-      )$n
-
-      # Guard 1: nothing came back from bronze
+      # Guard 1: Reject empty incoming datasets
       if (nrow(data) == 0) {
         stop(
           "Bronze query returned 0 rows; aborting to protect the silver table."
         )
       }
 
-      # Guard 2: suspiciously small load compared to what's there now
-      # (skipped on the first run, when the table is empty)
-      if (prior_n > 0 && nrow(data) < prior_n * MIN_ROW_RATIO) {
+      # Verify incoming business keys
+      if (
+        anyNA(data$ProjectActivitySkey) ||
+          anyDuplicated(data$ProjectActivitySkey) > 0
+      ) {
+        stop(
+          "Incoming data contains missing or duplicate ProjectActivitySkey values."
+        )
+      }
+
+      # Create a connection-scoped temporary table
+      stage_cols <- paste(
+        DBI::dbQuoteIdentifier(con, names(data)),
+        collapse = ", "
+      )
+
+      dbExecute(
+        con,
+        glue::glue(
+          "SELECT TOP (0) {stage_cols}
+           INTO {TEMP_TABLE}
+           FROM {SCHEMA_NAME}.{TABLE_NAME}"
+        )
+      )
+
+      # Populate staging with the complete incoming dataset
+      dbAppendTable(
+        con,
+        TEMP_TABLE,
+        data
+      )
+
+      # Validate staging before touching Silver
+      staged_n <- dbGetQuery(
+        con,
+        glue::glue(
+          "SELECT COUNT(*) AS n FROM {TEMP_TABLE}"
+        )
+      )$n
+
+      if (staged_n != nrow(data)) {
         stop(sprintf(
-          "Partial load suspected: %d rows to load vs %d currently in silver (threshold %.0f%%).",
+          "Staging row count mismatch: expected %d, found %d.",
+          nrow(data),
+          staged_n
+        ))
+      }
+
+      # Ensure incoming business keys are unique
+      dbExecute(
+        con,
+        glue::glue(
+          "CREATE UNIQUE CLUSTERED INDEX IX_Stage_ProjectActivitySkey
+           ON {TEMP_TABLE} (ProjectActivitySkey)"
+        )
+      )
+
+      cat(
+        "Staging complete:",
+        staged_n,
+        "rows loaded.\n"
+      )
+    },
+    error = function(e) {
+      log_etl_error(
+        api_name = API_NAME,
+        script_name = SCRIPT_NAME,
+        table_name = TABLE_NAME,
+        step = "database_staging",
+        condition = e
+      )
+      etl_error <<- e
+    }
+  )
+}
+
+if (is.null(etl_error)) {
+  log_etl_process(
+    script_name = SCRIPT_NAME,
+    step = "Database_Staging",
+    status = "COMPLETE"
+  )
+}
+
+# Database Transaction ####
+# Control database transaction to ensure all steps done together or not at all
+if (is.null(etl_error)) {
+  log_etl_process(
+    script_name = SCRIPT_NAME,
+    step = "Database_Transaction",
+    status = "START"
+  )
+}
+
+if (is.null(etl_error)) {
+  transaction_started <- FALSE
+
+  tryCatch(
+    {
+      # Build synchronization SQL from actual Silver columns
+      key_col <- "ProjectActivitySkey"
+      update_cols <- setdiff(names(data), key_col)
+
+      quote_col <- function(x) {
+        as.character(DBI::dbQuoteIdentifier(con, x))
+      }
+
+      quoted_cols <- vapply(
+        names(data),
+        quote_col,
+        character(1)
+      )
+
+      update_set <- paste(
+        vapply(
+          update_cols,
+          function(col) {
+            q <- quote_col(col)
+            paste0("target.", q, " = source.", q)
+          },
+          character(1)
+        ),
+        collapse = ",\n"
+      )
+
+      source_compare <- paste(
+        paste0(
+          "source.",
+          vapply(
+            update_cols,
+            quote_col,
+            character(1)
+          )
+        ),
+        collapse = ", "
+      )
+
+      target_compare <- paste(
+        paste0(
+          "target.",
+          vapply(
+            update_cols,
+            quote_col,
+            character(1)
+          )
+        ),
+        collapse = ", "
+      )
+
+      insert_cols <- paste(quoted_cols, collapse = ", ")
+
+      source_insert_cols <- paste(
+        paste0("source.", quoted_cols),
+        collapse = ", "
+      )
+
+      # Start transaction
+      dbBegin(con)
+      transaction_started <- TRUE
+
+      prior_n <- dbGetQuery(
+        con,
+        glue::glue(
+          "SELECT COUNT(*) AS n
+           FROM {SCHEMA_NAME}.{TABLE_NAME}"
+        )
+      )$n
+
+      # Guard 2: Reject suspiciously small datasets
+      if (
+        prior_n > 0 &&
+          nrow(data) < prior_n * MIN_ROW_RATIO
+      ) {
+        stop(sprintf(
+          paste0(
+            "Partial load suspected: %d rows to load ",
+            "vs %d currently in silver (threshold %.0f%%)."
+          ),
           nrow(data),
           prior_n,
           MIN_ROW_RATIO * 100
         ))
       }
 
-      dbExecute(con, glue::glue("DELETE FROM {SCHEMA_NAME}.{TABLE_NAME}"))
-      dbAppendTable(con, TARGET_TABLE, data)
+      # UPDATE changed records
+      updated_n <- dbExecute(
+        con,
+        glue::glue(
+          "
+          UPDATE target
+          SET {update_set}
+          FROM {SCHEMA_NAME}.{TABLE_NAME} AS target
+          INNER JOIN {TEMP_TABLE} AS source
+            ON target.ProjectActivitySkey = source.ProjectActivitySkey
+          WHERE EXISTS (
+            SELECT {source_compare}
+            EXCEPT
+            SELECT {target_compare}
+          )
+          "
+        )
+      )
 
-      # Guard 3: confirm everything actually landed before committing
+      # INSERT new records
+      inserted_n <- dbExecute(
+        con,
+        glue::glue(
+          "
+          INSERT INTO {SCHEMA_NAME}.{TABLE_NAME}
+            ({insert_cols})
+          SELECT {source_insert_cols}
+          FROM {TEMP_TABLE} AS source
+          WHERE NOT EXISTS (
+            SELECT 1
+            FROM {SCHEMA_NAME}.{TABLE_NAME} AS target
+            WHERE target.ProjectActivitySkey = source.ProjectActivitySkey
+          )
+          "
+        )
+      )
+
+      # DELETE records absent from incoming dataset
+      deleted_n <- dbExecute(
+        con,
+        glue::glue(
+          "
+          DELETE target
+          FROM {SCHEMA_NAME}.{TABLE_NAME} AS target
+          WHERE NOT EXISTS (
+            SELECT 1
+            FROM {TEMP_TABLE} AS source
+            WHERE source.ProjectActivitySkey = target.ProjectActivitySkey
+          )
+          "
+        )
+      )
+
+      # Guard 3: Validate resulting row count
       new_n <- dbGetQuery(
         con,
-        glue::glue("SELECT COUNT(*) AS n FROM {SCHEMA_NAME}.{TABLE_NAME}")
+        glue::glue(
+          "SELECT COUNT(*) AS n
+           FROM {SCHEMA_NAME}.{TABLE_NAME}"
+        )
       )$n
+
       if (new_n != nrow(data)) {
         stop(sprintf(
-          "Row count mismatch after insert: expected %d, found %d.",
+          "Row count mismatch after synchronization: expected %d, found %d.",
           nrow(data),
           new_n
         ))
       }
-      audit_row <<- tibble(
+
+      # Validate operation counts
+      expected_n <- prior_n + inserted_n - deleted_n
+
+      if (new_n != expected_n) {
+        stop(sprintf(
+          "Synchronization count mismatch: expected %d, found %d.",
+          expected_n,
+          new_n
+        ))
+      }
+
+      # Guard 4: Validate target matches staging
+      target_cols <- paste(
+        paste0("target.", quoted_cols),
+        collapse = ", "
+      )
+
+      stage_cols <- paste(
+        paste0("source.", quoted_cols),
+        collapse = ", "
+      )
+
+      mismatch_n <- dbGetQuery(
+        con,
+        glue::glue(
+          "
+          SELECT COUNT(*) AS n
+          FROM (
+            SELECT {target_cols}
+            FROM {SCHEMA_NAME}.{TABLE_NAME} AS target
+
+            EXCEPT
+
+            SELECT {stage_cols}
+            FROM {TEMP_TABLE} AS source
+          ) AS differences
+          "
+        )
+      )$n
+
+      if (mismatch_n > 0) {
+        stop(sprintf(
+          "Silver contains %d rows differing from staging.",
+          mismatch_n
+        ))
+      }
+
+      reverse_mismatch_n <- dbGetQuery(
+        con,
+        glue::glue(
+          "
+          SELECT COUNT(*) AS n
+          FROM (
+            SELECT {stage_cols}
+            FROM {TEMP_TABLE} AS source
+
+            EXCEPT
+
+            SELECT {target_cols}
+            FROM {SCHEMA_NAME}.{TABLE_NAME} AS target
+          ) AS differences
+          "
+        )
+      )$n
+
+      if (reverse_mismatch_n > 0) {
+        stop(sprintf(
+          "Staging contains %d rows differing from Silver.",
+          reverse_mismatch_n
+        ))
+      }
+
+      # Commit synchronization
+      dbCommit(con)
+      transaction_started <- FALSE
+
+      # Create audit record after successful commit
+      audit_row <- tibble(
         load_ts = as.POSIXct(task_start, tz = "UTC"),
-        batch_id = as.numeric(format(task_start, "%Y%m%d%H%M%S", tz = "UTC")),
+        batch_id = BATCH_ID,
         source_system = API_NAME,
         source_table = SOURCE_TABLE,
         output_table = TABLE_NAME,
-        data_rows = nrow(data),
+        data_rows = new_n,
         etl_status = ETL_STATUS
       )
 
-      # Complete the transaction
-      dbCommit(con)
-      transaction_started <- FALSE
       cat(
-        "ETL complete — Audit Row Created:",
-        audit_row$data_rows,
-        " rows of data.",
-        "\n"
+        "ETL complete:",
+        inserted_n,
+        "inserted,",
+        updated_n,
+        "updated,",
+        deleted_n,
+        "deleted.\n"
       )
     },
     error = function(e) {
@@ -310,13 +612,44 @@ if (is.null(etl_error)) {
   )
 }
 
+if (is.null(etl_error)) {
+  log_etl_process(
+    script_name = SCRIPT_NAME,
+    step = "Database_Transaction",
+    status = "COMPLETE"
+  )
+}
+
 task_end <- Sys.time()
 task_duration <- interval(task_start, task_end) / dseconds()
 
-audit_row <- audit_row |>
-  mutate(Duration = round(task_duration, digits = 2))
+if (is.null(etl_error)) {
+  audit_row <- audit_row |>
+    mutate(
+      Duration = round(task_duration, digits = 2)
+    )
 
-DBI::dbAppendTable(con, AUDIT_TABLE, audit_row)
+  tryCatch(
+    {
+      DBI::dbAppendTable(
+        con,
+        AUDIT_TABLE,
+        audit_row
+      )
+    },
+    error = function(e) {
+      log_etl_error(
+        api_name = API_NAME,
+        script_name = SCRIPT_NAME,
+        table_name = TABLE_NAME,
+        step = "audit_logging",
+        condition = e
+      )
+      etl_error <<- e
+    }
+  )
+}
+
 
 if (is.null(etl_error)) {
   log_daily_etl_run(
@@ -325,11 +658,15 @@ if (is.null(etl_error)) {
     table_name = TABLE_NAME,
     duration = task_duration,
     status = "SUCCESS",
-    n_inserted = nrow(data),
-    n_updated = NA,
-    n_deleted = NA,
+    n_inserted = inserted_n,
+    n_updated = updated_n,
+    n_deleted = deleted_n,
     message = "ETL completed successfully"
   )
+
+  if (exists("con", inherits = FALSE) && DBI::dbIsValid(con)) {
+    DBI::dbDisconnect(con)
+  }
 } else {
   log_daily_etl_run(
     api_name = API_NAME,
@@ -338,9 +675,10 @@ if (is.null(etl_error)) {
     status = "FAILURE",
     message = substr(etl_error$message, 1, 500)
   )
-  stop(etl_error)
-}
 
-if (exists("con", inherits = FALSE) && DBI::dbIsValid(con)) {
-  DBI::dbDisconnect(con)
+  if (exists("con", inherits = FALSE) && DBI::dbIsValid(con)) {
+    DBI::dbDisconnect(con)
+  }
+
+  stop(etl_error)
 }
