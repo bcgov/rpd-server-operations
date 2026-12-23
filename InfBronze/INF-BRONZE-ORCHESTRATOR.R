@@ -137,6 +137,13 @@ rollup_message <- if (n_error == 0) {
   )
 }
 
+log_daily_etl_run(
+  api_name = ORCHESTRATOR_NAME,
+  script_name = ORCHESTRATOR_NAME,
+  status = overall_status,
+  message = substr(rollup_message, 1, 500)
+)
+
 log_daily_etl_script(
   orchestrator_name = ORCHESTRATOR_NAME,
   status = overall_status,
