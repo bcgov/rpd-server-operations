@@ -1,7 +1,7 @@
 library(miniCRAN)
 
 # One off R package updates ####
-pkgList <- c("rstudioapi", "snakecase", "janitor")
+pkgList <- c("rstudioapi", "snakecase", "janitor", "rvest")
 
 fullList <- pkgDep(pkgList, type = "win.binary", Rversion = getRversion())
 
@@ -54,6 +54,7 @@ pkgList <- c(
   "readr",
   "renv",
   "rstudioapi",
+  "rvest",
   "snakecase",
   "stringr",
   "testthat",
