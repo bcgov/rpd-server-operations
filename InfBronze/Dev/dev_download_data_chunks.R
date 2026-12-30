@@ -1,4 +1,4 @@
-CBRE_TABLE_NAME <- "fm_fact_workorder_vw"
+CBRE_TABLE_NAME <- "dim_contact_vw"
 
 # Query API
 chunk_1 <- call_cbre_api(
@@ -18,7 +18,7 @@ chunk_3 <- call_cbre_api(
   start_time = "2023-06-01T00:00:00Z",
   end_time = "2024-06-01T00:00:00Z"
 )
-# up to here for fm_fact_workorder_vw
+
 chunk_4 <- call_cbre_api(
   CBRE_TABLE_NAME,
   start_time = "2024-06-01T00:00:00Z",
@@ -46,12 +46,13 @@ chunk_7 <- call_cbre_api(
 raw_data <- rbind(
   # chunk_1$data,
   chunk_2$data,
-  chunk_3$data#,
-  # chunk_4$data,
-  # chunk_5$data,
-  # chunk_6$data
+  chunk_3$data,
+  chunk_4$data,
+  chunk_5$data,
+  chunk_6$data,
+  chunk_7$data
 )
 
-raw_data <- chunk_6$data
+raw_data <- chunk_4$data
 
 colnames(raw_data)

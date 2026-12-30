@@ -154,8 +154,8 @@ if (is.null(etl_error) && !dbExistsTable(con, TARGET_TABLE)) {
       client_skey                                   INT           NULL,
       edp_delete_f                                  VARCHAR(10)   NULL,
       status_code                                   VARCHAR(50)   NULL,
-      activity_desc                                 VARCHAR(1500) NULL,
-      activity_name                                 VARCHAR(1500) NULL,
+      activity_desc                                 VARCHAR(MAX)  NULL,
+      activity_name                                 VARCHAR(MAX)  NULL,
       asset_sub_category_code_desc                  VARCHAR(100)  NULL,
       asset_sub_category_code                       VARCHAR(50)   NULL,
       asset_category_code_desc                      VARCHAR(100)  NULL,
@@ -173,7 +173,7 @@ if (is.null(etl_error) && !dbExistsTable(con, TARGET_TABLE)) {
       first_sent_to_provider_ts                     VARCHAR(30)   NULL,
       first_assigned_ts                             VARCHAR(30)   NULL,
       total_labor_logged_hours                      VARCHAR(50)   NULL,
-      completion_notes                              VARCHAR(1000) NULL,
+      completion_notes                              VARCHAR(MAX)  NULL,
       created_by_user                               VARCHAR(50)   NULL,
       generated_by_system                           VARCHAR(50)   NULL,
       repair_code_desc                              VARCHAR(100)  NULL,
@@ -190,8 +190,8 @@ if (is.null(etl_error) && !dbExistsTable(con, TARGET_TABLE)) {
       actual_completion_date_ts                     VARCHAR(30)   NULL,
       estimated_wrench_time                         VARCHAR(50)   NULL,
       actual_wrench_time                            VARCHAR(50)   NULL,
-      workorder_desc                                VARCHAR(1500) NULL,
-      workorder_comments                            VARCHAR(1000) NULL,
+      workorder_desc                                VARCHAR(MAX)  NULL,
+      workorder_comments                            VARCHAR(MAX)  NULL,
       priority_code                                 VARCHAR(50)   NULL,
       priority_code_desc                            VARCHAR(100)  NULL,
       type_code                                     VARCHAR(50)   NULL,
@@ -293,7 +293,6 @@ if (is.null(etl_error) && !dbExistsTable(con, TARGET_TABLE)) {
 
   dbExecute(con, sql)
 }
-
 
 # Hash and Classify Data ####
 if (is.null(etl_error)) {
