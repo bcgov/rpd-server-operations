@@ -55,11 +55,24 @@ function Convert-LdapValue {
     param($val)
     if ($val -is [byte[]]) {
         try {
-            $str = [System.Text.Encoding]::UTF8.GetString($val).Trim()
-            if ($str -match '^[\x20-\x7E\xA0-\xFF]+$') { return $str }
+            # Decode UTF-8, rejecting invalid byte sequences
+            $utf8 = New-Object System.Text.UTF8Encoding($false, $true)
+            $str = $utf8.GetString($val)
+
+            # Normalize whitespace, including multiline addresses
+            $str = $str -replace '\s+', ' '
+            $str = $str.Trim()
+
+            # Accept printable Unicode characters
+            if ($str -match '^[^\p{C}]+$') {
+                return $str
+            }
         } catch {}
+
+        # Fallback for invalid or unexpected data
         return "0x" + [BitConverter]::ToString($val).Replace("-", "")
     }
+
     return $val.ToString()
 }
 
